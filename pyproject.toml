@@ -90,6 +90,10 @@ dev = [
     "pytest==9.0.3",
     "pytest-cov",
 ]
+typing = [
+    "mypy==2.4.1",
+    "pyright==1.1.414",
+]
 test-zarr-313 = [
     {include-group="dev"},
     "zarr==3.1.3",
@@ -232,7 +236,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.extend-per-file-ignores]
-"tests/**" = ["SIM201", "SIM202", "SIM300", "TRY002"]
+"tests/**" = ["BLE001", "SIM201", "SIM202", "SIM300", "PLR0124", "PLW1510", "TRY002"]
 "notebooks/**" = ["W391"]  # https://github.com/astral-sh/ruff/issues/13763
 
 [tool.ruff.format]
