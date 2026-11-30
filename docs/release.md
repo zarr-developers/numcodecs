@@ -24,6 +24,12 @@
   option (default `auto`).
   By {user}`Davis Bennett <d-v-b>`.
 
+### Fixes
+
+* Update the bundled Zstandard from 1.5.6 to 1.6.0, which fixes CVE-2026-124851 (streaming
+  decompression of malformed data could expose uninitialized memory). Zstandard is now
+  vendored in `third_party/zstd-1.6.0` rather than taken from the `c-blosc` submodule.
+
 ### Maintenance
 
 * Build wheels for CPython 3.15 and free-threaded CPython 3.15t, using cibuildwheel 4.3.5,
@@ -34,9 +40,19 @@
   `jirutka/setup-alpine` action, which broke on the Ubuntu 26.04 `ubuntu-latest` image.
 * Only fail CI on Codecov upload errors in the upstream repository, so test runs on
   forks without a `CODECOV_TOKEN` can pass.
+* Trim CI: run the test suite against every built wheel, test non-Linux-x86 platforms
+  on Python 3.12 and 3.14t only, run workflows on pushes to `main` (and tags for
+  wheels) rather than every branch, test the oldest supported and latest Zarr
+  releases, use Alpine's numpy in the i386 job, and remove the unused release-notes
+  labeler.
+* Check the behavior every codec promises through `numcodecs.abc.Codec` in a new
+  `tests/test_codec_contract.py`, and add strict static type tests in `tests/typing`, run by
+  mypy and pyright in a new `typing` CI job.
 
 ### Fixes
 
+* `Fletcher32.decode` raises `ValueError` when `out` is not exactly the size of the
+  decoded data.
 * `import numcodecs` no longer fails when a zfpy post-release such as 1.0.1.post0 is
   installed. zfpy versions are now parsed with `packaging`, which becomes a dependency,
   and the `zfpy` extra now requires zfpy >= 1.0.1. {issue}`892`
