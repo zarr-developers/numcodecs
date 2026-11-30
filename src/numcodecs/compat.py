@@ -150,6 +150,38 @@ def ensure_contiguous_ndarray(buf, max_buffer_size=None, flatten=True) -> np.nda
     )
 
 
+def ensure_writable_contiguous_ndarray(buf, max_buffer_size=None, flatten=True) -> np.ndarray:
+    """Like :func:`ensure_contiguous_ndarray`, but also ensure that the memory exported
+    by `buf` is writable. Codecs use this for the `out` argument of `decode`, which they
+    write decoded data into.
+
+    Parameters
+    ----------
+    buf : array-like or bytes-like
+        A numpy array or any object exporting a buffer interface.
+    max_buffer_size : int
+        If specified, the largest allowable value of arr.nbytes, where arr
+        is the returned array.
+    flatten : bool
+        If True, the array is flattened.
+
+    Returns
+    -------
+    arr : ndarray
+        A writable numpy array, sharing memory with `buf`.
+
+    Raises
+    ------
+    ValueError
+        If `buf` is read-only, such as a `bytes` object or an array whose `writeable`
+        flag is off.
+    """
+    arr = ensure_contiguous_ndarray(buf, max_buffer_size=max_buffer_size, flatten=flatten)
+    if not arr.flags.writeable:
+        raise ValueError("a writable buffer is required, but this one is read-only")
+    return arr
+
+
 def ensure_bytes(buf) -> bytes:
     """Obtain a bytes object from memory exposed by `buf`."""
 

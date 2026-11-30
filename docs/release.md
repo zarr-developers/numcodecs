@@ -37,6 +37,12 @@
 
 * `Fletcher32.decode` raises `ValueError` when `out` is not exactly the size of the
   decoded data.
+* `Blosc.decode`, `Zstd.decode`, `LZ4.decode` and `PCodec.decode` raise `ValueError` when
+  `out` is read-only. Since 0.16.0 the first three wrote the decoded data into a
+  read-only `out` anyway, including an immutable `bytes` object, and failed with a
+  signal when the memory itself was read-only, as in a read-only memory map.
+  `PCodec.decode` failed with a `PanicException` from the pcodec library. The check is
+  the new `numcodecs.compat.ensure_writable_contiguous_ndarray`.
 * `import numcodecs` no longer fails when a zfpy post-release such as 1.0.1.post0 is
   installed. zfpy versions are now parsed with `packaging`, which becomes a dependency,
   and the `zfpy` extra now requires zfpy >= 1.0.1. {issue}`892`
