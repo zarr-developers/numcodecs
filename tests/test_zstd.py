@@ -222,6 +222,32 @@ def test_truncated_input():
             codec.decode(data)
 
 
+def test_stream_truncated_input():
+    # A leading frame of unknown content size selects streaming decompression
+    # before the later frames are examined, so truncation is detected there.
+    codec = Zstd()
+    known = codec.encode(b"Hello world!" * 100)
+    unknown = b'(\xb5/\xfd\x00Xa\x00\x00Hello World!'
+    for data in (unknown + unknown[:-3], unknown + known[:-3], unknown + known[:5]):
+        with pytest.raises(RuntimeError, match='stream decompression error: truncated input data'):
+            codec.decode(data)
+
+
+def test_stream_invalid_input():
+    # garbage after a frame of unknown content size is reported by zstd itself
+    codec = Zstd()
+    unknown = b'(\xb5/\xfd\x00Xa\x00\x00Hello World!'
+    for garbage in (b"\0" * 8, b"not zstd data"):
+        with pytest.raises(RuntimeError, match='ZSTD_decompressStream') as excinfo:
+            codec.decode(unknown + garbage)
+        assert "b'" not in str(excinfo.value)
+    # a corrupted checksum in a later frame
+    corrupt = bytearray(Zstd(checksum=True).encode(b"abc" * 10))
+    corrupt[-1] ^= 0xFF
+    with pytest.raises(RuntimeError, match='checksum'):
+        codec.decode(unknown + bytes(corrupt))
+
+
 def test_error_messages_are_text():
     # error names from zstd must be formatted as text, not as the repr of bytes
     codec = Zstd()
@@ -270,8 +296,9 @@ def test_empty_frame_module_functions():
 
 
 def test_header_content_size_too_large():
-    # content sizes beyond what a Python buffer can hold must raise a clean
-    # RuntimeError rather than SystemError/MemoryError
+    # Content sizes beyond what a Python buffer can hold (PY_SSIZE_T_MAX) must raise
+    # a RuntimeError rather than a SystemError. Smaller sizes are still allocated
+    # as the header claims, so they can raise MemoryError.
     for n in (2**63, 2**64 - 3):
         with pytest.raises(RuntimeError, match='content size too large'):
             zstd.decompress(_frame_with_content_size(n))
@@ -282,7 +309,8 @@ def test_header_content_size_too_large():
 
 def test_total_content_size_overflow():
     frame = _frame_with_content_size(2**63)
-    with pytest.raises(OverflowError, match='total content size too large'):
+    # the same exception as for a single frame that is too large
+    with pytest.raises(RuntimeError, match='content size too large'):
         zstd.decompress(frame * 2)
 
 
@@ -303,8 +331,10 @@ def test_dest_too_small():
 
 
 def test_unknown_size_dest_must_match():
+    # Documented in ``decompress``: without a content size in the frame header,
+    # the size of dest cannot be validated up front, so it must match exactly.
     unknown = b'(\xb5/\xfd\x00Xa\x00\x00Hello World!'
-    with pytest.raises(RuntimeError, match='expected to decompress'):
+    with pytest.raises(RuntimeError, match='dest must match the decompressed size'):
         zstd.decompress(unknown, bytearray(100))
     with pytest.raises(RuntimeError, match='Zstd decompression error'):
         zstd.decompress(unknown, bytearray(3))
@@ -345,4 +375,9 @@ def test_repeated_failures_do_not_crash():
             zstd.decompress(unknown[:-3])
         with pytest.raises(RuntimeError):
             zstd.decompress(b"\0" * 8)
+        # these reach the streaming decoder and fail after it has allocated
+        with pytest.raises(RuntimeError, match='truncated input data'):
+            zstd.decompress(unknown + unknown[:-3])
+        with pytest.raises(RuntimeError, match='ZSTD_decompressStream'):
+            zstd.decompress(unknown + b"\0" * 8)
         assert zstd.decompress(unknown) == b"Hello World!"

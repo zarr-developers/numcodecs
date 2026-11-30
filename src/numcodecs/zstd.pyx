@@ -194,10 +194,12 @@ def decompress(source, dest=None):
     source : bytes-like
         Compressed data. Can be any object supporting the buffer protocol.
     dest : array-like, optional
-        Object to decompress into. If the content size is unknown, the
-        length of dest must match the decompressed size. If the content size
-        is unknown and dest is not provided, streaming decompression will be
-        used.
+        Object to decompress into. If the content size is known, dest must
+        be at least that large. If the content size is unknown, the length of
+        dest must match the decompressed size exactly; this can only be
+        checked after decompressing, so dest is written to even when the
+        sizes do not match. If the content size is unknown and dest is not
+        provided, streaming decompression will be used.
 
     Returns
     -------
@@ -232,6 +234,9 @@ def decompress(source, dest=None):
         content_size = findTotalContentSize(source_ptr, source_size)
     except RuntimeError as e:
         raise RuntimeError('Zstd decompression error: invalid input data: %s' % e) from None
+    except OverflowError:
+        # the sum of the frame content sizes does not fit in an unsigned long long
+        raise RuntimeError('Zstd decompression error: content size too large for platform') from None
 
     if content_size == ZSTD_CONTENTSIZE_ERROR:
         raise RuntimeError('Zstd decompression error: invalid input data')
@@ -276,6 +281,12 @@ def decompress(source, dest=None):
     if ZSTD_isError(decompressed_size):
         raise RuntimeError('Zstd decompression error: %s' % error_name(decompressed_size))
     elif decompressed_size != dest_size:
+        if content_size == ZSTD_CONTENTSIZE_UNKNOWN:
+            # The size could not be checked before decompressing, so dest has
+            # already been written to.
+            raise RuntimeError('Zstd decompression error: the content size is unknown, so dest '
+                               'must match the decompressed size; expected to decompress %s, '
+                               'got %s' % (dest_size, decompressed_size))
         raise RuntimeError('Zstd decompression error: expected to decompress %s, got %s' %
                            (dest_size, decompressed_size))
 
