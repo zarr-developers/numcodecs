@@ -14,6 +14,13 @@
 
 ## Unreleased
 
+### Fixes
+
+* `Zstd.decode` gives Zstandard zero-filled memory when it decodes a frame that does not
+  declare its content size. Zstandard 1.5.1 through 1.5.7 can copy uninitialized memory
+  into the output of streaming decompression of malformed data (CVE-2026-124851); with
+  this change those bytes are zeros. The bundled Zstandard is still 1.5.6.
+
 ### Maintenance
 
 * Build wheels for CPython 3.15 and free-threaded CPython 3.15t, using cibuildwheel 4.3.5,
