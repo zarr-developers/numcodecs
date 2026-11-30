@@ -236,7 +236,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.extend-per-file-ignores]
-"tests/**" = ["SIM201", "SIM202", "SIM300", "TRY002"]
+"tests/**" = ["BLE001", "SIM201", "SIM202", "SIM300", "PLR0124", "PLW1510", "TRY002"]
 "notebooks/**" = ["W391"]  # https://github.com/astral-sh/ruff/issues/13763
 
 [tool.ruff.format]
