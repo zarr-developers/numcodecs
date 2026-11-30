@@ -5,7 +5,7 @@ import pytest
 
 pyzstd = pytest.importorskip("pyzstd")
 
-from numcodecs.zstd import Zstd  # noqa: E402
+from numcodecs.zstd import Zstd
 
 test_data = [
     b"Hello World!",

@@ -208,35 +208,32 @@ extend-select = [
     "UP",
 ]
 ignore = [
-    "FURB101",
-    "FURB103",
-    "PT001",
     "PT011",
-    "PT012",
     "PT031",
     "RET505",
     "RET506",
     "SIM108",
     "TRY003",
     "TRY301",
-    "UP007",
     # https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
     "W191",
     "E111",
     "E114",
     "E117",
+    "D203",
     "D206",
     "D300",
     "Q000",
     "Q001",
     "Q002",
     "Q003",
+    "Q004",
     "COM812",
     "COM819",
 ]
 
 [tool.ruff.lint.extend-per-file-ignores]
-"tests/**" = ["SIM201", "SIM202", "SIM300", "TRY002"]
+"tests/**" = ["BLE001", "SIM201", "SIM202", "SIM300", "PLR0124", "PLW1510", "TRY002"]
 "notebooks/**" = ["W391"]  # https://github.com/astral-sh/ruff/issues/13763
 
 [tool.ruff.format]
