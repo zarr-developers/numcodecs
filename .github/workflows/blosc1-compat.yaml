@@ -60,7 +60,7 @@ jobs:
           - {backend: blosc1, platform: ubuntu-latest}
           - {backend: blosc2, platform: ubuntu-latest}
           - {backend: blosc2, platform: ubuntu-22.04-arm}
-          - {backend: blosc2, platform: macos-14}
+          - {backend: blosc2, platform: macos-15}
           - {backend: blosc2, platform: windows-latest}
     defaults:
       run:
