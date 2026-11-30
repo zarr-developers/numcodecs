@@ -14,12 +14,29 @@ from .compat_ext cimport PyBytes_RESIZE, ensure_contiguous_memoryview
 from .compat import ensure_contiguous_ndarray
 from .abc import Codec
 
-from libc.stdlib cimport malloc, realloc, free
+from libc.stdlib cimport calloc, malloc, realloc, free
 
 cdef extern from "stdint.h":
     cdef size_t SIZE_MAX
 
+cdef extern from *:
+    """
+    /* ZSTD_customMem and ZSTD_createDStream_advanced are declared in the
+       "static linking only" section of zstd.h. */
+    #ifndef ZSTD_STATIC_LINKING_ONLY
+    #define ZSTD_STATIC_LINKING_ONLY
+    #endif
+    """
+
 cdef extern from "zstd.h":
+
+    ctypedef void* (*ZSTD_allocFunction)(void* opaque, size_t size) noexcept nogil
+    ctypedef void (*ZSTD_freeFunction)(void* opaque, void* address) noexcept nogil
+
+    ctypedef struct ZSTD_customMem:
+        ZSTD_allocFunction customAlloc
+        ZSTD_freeFunction customFree
+        void* opaque
 
     unsigned ZSTD_versionNumber() nogil
 
@@ -68,7 +85,7 @@ cdef extern from "zstd.h":
                                  ZSTD_inBuffer* input) nogil
 
     size_t ZSTD_DStreamOutSize() nogil
-    ZSTD_DStream* ZSTD_createDStream() nogil
+    ZSTD_DStream* ZSTD_createDStream_advanced(ZSTD_customMem customMem) nogil
     size_t ZSTD_freeDStream(ZSTD_DStream* zds) nogil
     size_t ZSTD_initDStream(ZSTD_DStream* zds) nogil
 
@@ -277,6 +294,14 @@ def decompress(source, dest=None):
 
     return dest
 
+cdef void* _zeroing_alloc(void* opaque, size_t size) noexcept nogil:
+    return calloc(1, size)
+
+
+cdef void _zeroing_free(void* opaque, void* address) noexcept nogil:
+    free(address)
+
+
 cdef stream_decompress(const Py_buffer* source_pb):
     """Decompress data of unknown size
 
@@ -300,6 +325,7 @@ cdef stream_decompress(const Py_buffer* source_pb):
         ZSTD_inBuffer input
         ZSTD_outBuffer output
         ZSTD_DStream *zds
+        ZSTD_customMem zeroing_mem
 
     # Recommended size for output buffer, guaranteed to flush at least
     # one completely block in all circumstances
@@ -316,7 +342,17 @@ cdef stream_decompress(const Py_buffer* source_pb):
         dest_size = DEST_GROWTH_SIZE
 
     dest_ptr = <char *>malloc(dest_size)
-    zds = ZSTD_createDStream()
+
+    # Give the decompression stream zero-filled memory. Zstandard does not
+    # initialize its context or its internal buffers, and malformed input has
+    # been able to make streaming decompression copy them into the output
+    # (CVE-2026-124851). The stream is created here and freed below, so with
+    # this allocator the only bytes it can hold are zeros and data decoded from
+    # `source_pb`.
+    zeroing_mem.customAlloc = _zeroing_alloc
+    zeroing_mem.customFree = _zeroing_free
+    zeroing_mem.opaque = NULL
+    zds = ZSTD_createDStream_advanced(zeroing_mem)
 
     try:
 
