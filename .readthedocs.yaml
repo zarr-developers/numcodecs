@@ -20,3 +20,4 @@ python:
         - msgpack
         - zfpy
         - crc32c
+        - numpydoc

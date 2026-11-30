@@ -9,7 +9,7 @@ if TYPE_CHECKING:  # pragma: no cover
 else:
     zarr = pytest.importorskip("zarr", "3.1.3")
 
-import numcodecs.zarr3 as zarr3
+from numcodecs import zarr3
 
 codec_names = [
     "BZ2",

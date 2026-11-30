@@ -1,13 +1,14 @@
 [wrap-file]
-directory = zstd-1.5.7
-source_url = https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
-source_filename = zstd-1.5.7.tar.gz
-source_hash = eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
-patch_filename = zstd_1.5.7-3_patch.zip
-patch_url = https://wrapdb.mesonbuild.com/v2/zstd_1.5.7-3/get_patch
-patch_hash = 75ccb7b5bd26ae38b9d2db40ea4915504137835c15857ea833e70af1fe6f8686
-source_fallback_url = https://github.com/mesonbuild/wrapdb/releases/download/zstd_1.5.7-3/zstd-1.5.7.tar.gz
-wrapdb_version = 1.5.7-3
+directory = zstd-1.6.0
+source_url = https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz
+source_filename = zstd-1.6.0.tar.gz
+source_hash = 2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8
+source_fallback_url = https://wrapdb.mesonbuild.com/v2/zstd_1.6.0-1/get_source/zstd-1.6.0.tar.gz
+patch_filename = zstd_1.6.0-1_patch.zip
+patch_url = https://wrapdb.mesonbuild.com/v2/zstd_1.6.0-1/get_patch
+patch_fallback_url = https://github.com/mesonbuild/wrapdb/releases/download/zstd_1.6.0-1/zstd_1.6.0-1_patch.zip
+patch_hash = bc4cf73f66cb22234dfcb5ed994f43aa77c12f1382f7584a93ef83893cad5200
+wrapdb_version = 1.6.0-1
 
 [provide]
-libzstd = libzstd_dep
+dependency_names = libzstd
