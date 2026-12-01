@@ -11,7 +11,7 @@ from cpython.memoryview cimport PyMemoryView_GET_BUFFER
 
 from .compat_ext cimport PyBytes_RESIZE, ensure_contiguous_memoryview
 
-from .compat import ensure_contiguous_ndarray
+from .compat import ensure_contiguous_ndarray, ensure_writable_contiguous_ndarray
 from .abc import Codec
 
 from libc.stdlib cimport malloc, realloc, free
@@ -244,7 +244,7 @@ def decompress(source, dest=None):
             # allocate memory
             dest_1d = dest = PyBytes_FromStringAndSize(NULL, dest_size)
         else:
-            dest_1d = ensure_contiguous_ndarray(dest)
+            dest_1d = ensure_writable_contiguous_ndarray(dest)
 
         # obtain dest memoryview
         dest_mv = memoryview(dest_1d)
