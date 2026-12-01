@@ -14,6 +14,16 @@
 
 ## Unreleased
 
+### Deprecations
+
+* The `Pickle` codec is deprecated and will be removed in numcodecs 0.19.0. Constructing
+  it, directly or through `numcodecs.get_codec({"id": "pickle"})`, emits a
+  `DeprecationWarning`. Encoding and decoding still work until removal, and decoding still
+  requires the opt-in described in
+  [GHSA-jqc8-qjfv-5m6r](https://github.com/zarr-developers/numcodecs/security/advisories/GHSA-jqc8-qjfv-5m6r).
+  To encode arrays of Python objects, use `VLenUTF8`, `VLenBytes`, `VLenArray`, `JSON` or
+  `MsgPack` instead. {issue}`706`
+
 ### Enhancements
 
 * Blosc byte-shuffle and unshuffle now use NEON SIMD on aarch64 (Apple Silicon, AWS
@@ -40,7 +50,7 @@
   build downloads the sources, and the sdist includes them so it still builds offline.
   Building from source now also requires a C++ compiler (zstd's meson build declares
   C++). The `system_*` meson options are unchanged. License texts for the bundled
-  libraries, including the previously missing zstd license, are in `LICENSES/`.
+  libraries are in `LICENSES/`.
   By {user}`Davis Bennett <d-v-b>`.
 
 * Build wheels for CPython 3.15 and free-threaded CPython 3.15t, using cibuildwheel 4.3.5,
