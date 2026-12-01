@@ -24,6 +24,16 @@
   To encode arrays of Python objects, use `VLenUTF8`, `VLenBytes`, `VLenArray`, `JSON` or
   `MsgPack` instead. {issue}`706`
 
+### Enhancements
+
+* Blosc byte-shuffle and unshuffle now use NEON SIMD on aarch64 (Apple Silicon, AWS
+  Graviton, etc). c-blosc 1.x only ships SSE2/AVX2 kernels, so on ARM it previously fell
+  back to a scalar loop that dominated Blosc runtime. The NEON kernels are taken from
+  c-blosc2 and produce byte-identical output. On an Apple M5, decoding 1 MiB lz4+shuffle
+  chunks is ~5-6x faster and encoding ~2x faster. Controlled by the new `neon` meson
+  option (default `auto`).
+  By {user}`Davis Bennett <d-v-b>`.
+
 ### Fixes
 
 * Update the bundled Zstandard from 1.5.6 to 1.6.0, which fixes CVE-2026-124851 (streaming
