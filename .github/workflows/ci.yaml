@@ -67,6 +67,14 @@ jobs:
             python -m pip install -v ".[$extras]" -Csetup-args=--vsenv 2>&1 | tee install.log
             # fail if meson picked a compiler other than MSVC
             grep -E "C compiler for the host machine: .*msvc" install.log
+            # An explicitly requested, unsupported feature must not be ignored.
+            if python -m pip wheel --no-deps -v . -Csetup-args=--vsenv -Csetup-args=-Davx2=enabled > avx2-enabled.log 2>&1; then
+              cat avx2-enabled.log
+              echo "MSVC unexpectedly accepted -Davx2=enabled"
+              exit 1
+            fi
+            cat avx2-enabled.log
+            grep -F -- "-Davx2=enabled is not supported with MSVC-style compilers" avx2-enabled.log
           else
             python -m pip install -v ".[$extras]"
           fi

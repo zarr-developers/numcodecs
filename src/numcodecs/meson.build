@@ -15,6 +15,9 @@ have_avx2 = false
 
 # MSVC-style compilers (cl.exe, clang-cl) don't accept -msse2/-mavx2.
 msvc = cc.get_argument_syntax() == 'msvc'
+if msvc and get_option('avx2').enabled()
+  error('-Davx2=enabled is not supported with MSVC-style compilers')
+endif
 
 if host_machine.cpu_family() == 'x86_64'
   # Honor legacy environment variables for backwards compatibility with
