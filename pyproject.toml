@@ -64,22 +64,6 @@ crc32c = [
 google_crc32c = [
     "google-crc32c>=1.5"
 ]
-docs = [
-    "sphinx",
-    "sphinx-issues",
-    "pydata-sphinx-theme",
-    "numpydoc",
-    "myst-parser",
-]
-test = [
-    "coverage",
-    "pytest",
-    "pytest-cov",
-    "pyzstd"
-]
-test_extras = [
-    "importlib_metadata",
-]
 
 [dependency-groups]
 dev = [
@@ -96,6 +80,23 @@ typing = [
     "mypy==2.4.1",
     "pyright==1.1.414",
 ]
+docs = [
+    "sphinx",
+    "sphinx-issues",
+    "pydata-sphinx-theme",
+    "numpydoc",
+    "myst-parser",
+]
+test = [
+    "coverage",
+    "pytest==9.0.3",
+    "pytest-cov",
+    "pyzstd"
+]
+test_extras = [
+    "importlib_metadata",
+]
+
 test-zarr-313 = [
     {include-group="dev"},
     "zarr==3.1.3",
@@ -168,7 +169,8 @@ config-settings = "setup-args=-Davx2=disabled"
 # up relative to the working directory) into the temporary directory the tests run
 # in; the source tree (src/) is not copied, so numcodecs is imported from the wheel.
 test-sources = ["tests", "fixture", "pyproject.toml"]
-test-extras = ["test", "test_extras", "msgpack", "crc32c"]
+test-groups = ["test", "test_extras"]
+test-extras = ["msgpack", "crc32c"]
 test-command = [
     # on free-threaded builds, check that no extension re-enables the GIL
     "python -c \"import sys, sysconfig, numcodecs; assert not (sysconfig.get_config_var('Py_GIL_DISABLED') and sys._is_gil_enabled())\"",
@@ -256,8 +258,8 @@ warn_unused_configs = true
 # meson-python editable installs require build deps (ninja, meson) at runtime for
 # auto-rebuild on import. Skip build isolation so the venv's ninja is used.
 # The "dev" dependency group provides these build tools. Bootstrap with:
-# `uv pip install --group dev` before running
-# `uv pip install --no-build-isolation -e ".[test,test_extras,msgpack]"`.
+# `uv pip install --group dev --group test --group test_extras` before running
+# `uv pip install --no-build-isolation -e ".[msgpack]"`.
 no-build-isolation-package = ["numcodecs"]
 conflicts = [
     # Zarr versions conflict with each other
