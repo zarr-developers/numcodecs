@@ -1,4 +1,4 @@
-exclude: ^fixture/  # files with trailing whitespaces on purpose
+exclude: ^(fixture|third_party)/  # fixture has trailing whitespace on purpose; third_party is vendored unmodified
 ci:
   autoupdate_commit_msg: "chore: update pre-commit hooks"
   autoupdate_schedule: "monthly"
@@ -14,7 +14,7 @@ repos:
     - id: debug-statements
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.14.6
+    rev: v0.17.6
     hooks:
     - id: ruff-check
       args: ["--fix", "--show-fixes"]
