@@ -62,7 +62,7 @@ jobs:
           - {platform: ubuntu-latest, python-version: "3.13"}
           - {platform: ubuntu-latest, python-version: "3.14t"}
           - {platform: ubuntu-22.04-arm, python-version: "3.13"}
-          - {platform: macos-14, python-version: "3.13"}
+          - {platform: macos-15, python-version: "3.13"}
           - {platform: windows-latest, python-version: "3.13"}
     defaults:
       run:
