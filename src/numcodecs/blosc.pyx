@@ -47,7 +47,7 @@ cdef extern from "_blosc_shim.h":
     char* nc_blosc_list_compressors()
     int nc_blosc_compress(int clevel, int doshuffle, size_t typesize, size_t nbytes,
                           void* src, void* dest, size_t destsize) nogil
-    int nc_blosc_decompress(void *src, void *dest, size_t destsize) nogil
+    int nc_blosc_decompress(const void *src, size_t srcsize, void *dest, size_t destsize) nogil
     int nc_blosc_compress_ctx(int clevel, int doshuffle, size_t typesize, size_t nbytes,
                               const void* src, void* dest, size_t destsize,
                               const char* compressor, size_t blocksize,
@@ -281,6 +281,11 @@ def compress(source, char* cname, int clevel, int shuffle=SHUFFLE,
             # that case, so any typesize works
             itemsize = 1
 
+    # Both backends narrow sizes to int32, so larger inputs would be silently truncated.
+    if nbytes > <size_t>NC_BLOSC_MAX_BUFFERSIZE:
+        raise ValueError('Buffer is too large for blosc: %d bytes, maximum is %d'
+                         % (nbytes, <size_t>NC_BLOSC_MAX_BUFFERSIZE))
+
     # A requested blocksize must not exceed the buffer and must be a multiple of the
     # typesize. c-blosc 1.x enforces this itself; c-blosc2 does not and then writes
     # chunks it cannot read back.
@@ -426,7 +431,7 @@ def decompress(source, dest=None):
             # allow blosc to use threads internally
             with _MUTEX:
                 with nogil:
-                    ret = nc_blosc_decompress(source_ptr, dest_ptr, nbytes)
+                    ret = nc_blosc_decompress(source_ptr, cbytes, dest_ptr, nbytes)
         else:
             with nogil:
                 ret = nc_blosc_decompress_ctx(source_ptr, cbytes, dest_ptr, nbytes, 1)

@@ -447,3 +447,17 @@ def test_library():
 def test_compressors_listed():
     # these are built into Blosc whichever library it is built on
     assert {'blosclz', 'lz4', 'lz4hc'} <= set(blosc.list_compressors())
+
+
+@pytest.mark.parametrize('use_threads', [True, False])
+def test_decompress_rejects_missing_offset_table(use_threads):
+    # A header-only frame that claims one 128-byte block but carries no block-offset
+    # table must be rejected without reading past the end of the input.
+    header = _blosc1_header(nbytes=128, cbytes=16, typesize=1, blocksize=128)
+    old = blosc.use_threads
+    blosc.use_threads = use_threads
+    try:
+        with pytest.raises(RuntimeError):
+            blosc.decompress(header)
+    finally:
+        blosc.use_threads = old

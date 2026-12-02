@@ -79,6 +79,20 @@ if use_blosc2
     ).get_variable('blosc2_dep')
   else
     blosc_dep = dependency('blosc2', version: '>=3.0', required: get_option('system_blosc'))
+    # Releases without the Blosc1 writer pass the version check but cannot build.
+    if blosc_dep.found() and not cc.has_function(
+      'blosc2_ctx_set_blosc1_format',
+      dependencies: blosc_dep,
+      prefix: '#include <blosc2.h>',
+    )
+      if get_option('system_blosc').enabled()
+        error('system c-blosc2 lacks blosc2_ctx_set_blosc1_format() (Blosc1 writer)')
+      endif
+      blosc_dep = subproject(
+        'c-blosc2',
+        default_options: sub_opts + blosc_sub_opts,
+      ).get_variable('blosc2_dep')
+    endif
   endif
   blosc_c_args = ['-DNUMCODECS_BLOSC2']
 else

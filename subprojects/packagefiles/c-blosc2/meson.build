@@ -74,6 +74,10 @@ endif
 shuffle_defs = []
 simd_libs = []
 msvc = cc.get_argument_syntax() == 'msvc'
+# Each wider kernel calls helpers from the narrower ones, so only build a kernel
+# when everything below it was built: AVX512 -> AVX2 -> SSE2.
+have_sse2_kernel = false
+have_avx2_kernel = false
 
 if cpu in ['x86', 'x86_64']
   if not get_option('sse2').disabled() and cc.has_argument(msvc ? '/arch:SSE2' : '-msse2')
@@ -83,16 +87,18 @@ if cpu in ['x86', 'x86_64']
       c_args: blosc2_args + (msvc ? [] : ['-msse2']),
       dependencies: deps)
     shuffle_defs += '-DSHUFFLE_SSE2_ENABLED'
+    have_sse2_kernel = true
   endif
-  if not get_option('avx2').disabled() and cc.has_argument(msvc ? '/arch:AVX2' : '-mavx2')
+  if have_sse2_kernel and not get_option('avx2').disabled() and cc.has_argument(msvc ? '/arch:AVX2' : '-mavx2')
     simd_libs += static_library('blosc2_avx2',
       files('blosc/shuffle-avx2.c', 'blosc/bitshuffle-avx2.c'),
       include_directories: include_directories('include', 'blosc'),
       c_args: blosc2_args + (msvc ? ['/arch:AVX2'] : ['-mavx2']),
       dependencies: deps)
     shuffle_defs += '-DSHUFFLE_AVX2_ENABLED'
+    have_avx2_kernel = true
   endif
-  if not get_option('avx512').disabled() and not msvc and cc.has_argument('-mavx512bw')
+  if have_avx2_kernel and not get_option('avx512').disabled() and not msvc and cc.has_argument('-mavx512bw')
     simd_libs += static_library('blosc2_avx512',
       files('blosc/bitshuffle-avx512.c'),
       include_directories: include_directories('include', 'blosc'),
