@@ -75,7 +75,9 @@ def test_repr():
 
 def test_backwards_compatibility():
     codec = Categorize(labels=labels, dtype='<U4', astype='u1')
-    check_backwards_compatibility(Categorize.codec_id, arrays, [codec], prefix='U')
+    # Match the codec's byte order when generating fixtures on big-endian hosts.
+    fixture_arrays = [a.astype(codec.dtype, copy=False) for a in arrays]
+    check_backwards_compatibility(Categorize.codec_id, fixture_arrays, [codec], prefix='U')
     codec = Categorize(labels=labels, dtype=object, astype='u1')
     check_backwards_compatibility(Categorize.codec_id, arrays_object, [codec], prefix='O')
 
