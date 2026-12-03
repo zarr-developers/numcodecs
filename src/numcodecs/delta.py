@@ -23,6 +23,10 @@ class Delta(Codec):
     value of the first element in the chunk, and so the encoded data type in
     general needs to be large enough to store absolute values from the array.
 
+    With floating-point input and a floating-point encoded dtype, a NaN
+    causes all subsequent values in the same chunk to decode as NaN.
+    Omit the Delta filter when those values must be preserved.
+
     Examples
     --------
     >>> import numcodecs
