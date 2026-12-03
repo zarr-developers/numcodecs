@@ -57,6 +57,11 @@
   installed. zfpy versions are now parsed with `packaging`, which becomes a dependency,
   and the `zfpy` extra now requires zfpy >= 1.0.1. {issue}`892`
 
+### Documentation
+
+* Document how NaNs in floating-point Delta chunks affect subsequent decoded values.
+  {issue}`765`
+
 (release_0.17.1)=
 
 ## 0.17.1
