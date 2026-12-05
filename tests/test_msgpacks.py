@@ -41,6 +41,27 @@ def test_encode_decode():
         check_encode_decode_array(arr, MsgPack())
 
 
+@pytest.mark.parametrize("value", [42, "scalar", ["nested"], {"key": "value"}, None])
+def test_zero_dimensional_array(value):
+    if value is None or isinstance(value, (list, dict)):
+        arr = np.empty((), dtype=object)
+        arr[()] = value
+    else:
+        arr = np.asarray(value)
+    codec = MsgPack()
+
+    data = codec.encode(arr)
+    actual = codec.decode(data)
+    out = np.empty_like(arr)
+
+    assert arr.item() == value
+    assert actual.shape == arr.shape
+    assert actual.dtype == arr.dtype
+    assert actual.item() == value
+    assert codec.decode(data, out=out) is out
+    assert out.item() == value
+
+
 def test_config():
     check_config(MsgPack())
 
