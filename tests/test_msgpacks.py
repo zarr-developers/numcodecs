@@ -1,4 +1,5 @@
 import unittest
+from copy import deepcopy
 
 import numpy as np
 import pytest
@@ -41,7 +42,7 @@ def test_encode_decode():
         check_encode_decode_array(arr, MsgPack())
 
 
-@pytest.mark.parametrize("value", [42, "scalar", ["nested"], {"key": "value"}, None])
+@pytest.mark.parametrize("value", [42, "scalar", b"scalar", ["nested"], {"key": "value"}, None])
 def test_zero_dimensional_array(value):
     if value is None or isinstance(value, (list, dict)):
         arr = np.empty((), dtype=object)
@@ -50,16 +51,17 @@ def test_zero_dimensional_array(value):
         arr = np.asarray(value)
     codec = MsgPack()
 
+    expected = deepcopy(value)
     data = codec.encode(arr)
     actual = codec.decode(data)
     out = np.empty_like(arr)
 
-    assert arr.item() == value
+    assert arr.item() == expected
     assert actual.shape == arr.shape
     assert actual.dtype == arr.dtype
-    assert actual.item() == value
+    assert actual.item() == expected
     assert codec.decode(data, out=out) is out
-    assert out.item() == value
+    assert out.item() == expected
 
 
 def test_config():
