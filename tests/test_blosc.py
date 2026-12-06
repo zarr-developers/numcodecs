@@ -330,3 +330,20 @@ def test_config_no_typesize():
     codec = Blosc(shuffle=Blosc.SHUFFLE, typesize=5)
     config = codec.get_config()
     assert "typesize" not in config
+
+
+def test_cbuffer_public_aliases():
+    """Backwards-compatibility aliases required by zarr-python v2 (#849)."""
+    assert blosc.cbuffer_sizes is blosc._cbuffer_sizes
+    assert blosc.cbuffer_metainfo is blosc._cbuffer_metainfo
+
+    arr = np.arange(1000, dtype='i4')
+    enc = blosc.compress(arr, b'lz4', 1, Blosc.SHUFFLE)
+    nbytes, cbytes, blocksize = blosc.cbuffer_sizes(enc)
+    assert nbytes == arr.nbytes
+    assert cbytes > 0
+    assert blocksize > 0
+
+    typesize, did_shuffle, _ = blosc.cbuffer_metainfo(enc)
+    assert typesize == arr.dtype.itemsize
+    assert did_shuffle == Blosc.SHUFFLE
