@@ -26,6 +26,9 @@
 
 ### Fixes
 
+* Re-export `numcodecs.blosc.cbuffer_sizes` and `numcodecs.blosc.cbuffer_metainfo` as
+  backwards-compatibility aliases for `_cbuffer_sizes` and `_cbuffer_metainfo` to restore
+  import compatibility with `zarr-python` v2. {issue}`849`
 * Update the bundled Zstandard from 1.5.6 to 1.6.0, which fixes CVE-2026-124851 (streaming
   decompression of malformed data could expose uninitialized memory). Zstandard is now
   vendored in `third_party/zstd-1.6.0` rather than taken from the `c-blosc` submodule.

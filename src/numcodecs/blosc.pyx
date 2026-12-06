@@ -151,6 +151,10 @@ def _cbuffer_sizes(source):
     return nbytes, cbytes, blocksize
 
 
+# Backwards-compatibility alias for zarr-python v2, which imports this name.
+cbuffer_sizes = _cbuffer_sizes
+
+
 def cbuffer_complib(source):
     """Return the name of the compression library used to compress `source`."""
     cdef:
@@ -204,6 +208,10 @@ def _cbuffer_metainfo(source):
     memcpyed = flags & BLOSC_MEMCPYED
 
     return typesize, shuffle, memcpyed
+
+
+# Backwards-compatibility alias for zarr-python v2, which imports this name.
+cbuffer_metainfo = _cbuffer_metainfo
 
 def _err_bad_cname(cname):
     raise ValueError('bad compressor or compressor not supported: %r; expected one of '
