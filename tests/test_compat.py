@@ -4,7 +4,12 @@ import mmap
 import numpy as np
 import pytest
 
-from numcodecs.compat import ensure_bytes, ensure_contiguous_ndarray, ensure_text
+from numcodecs.compat import (
+    ensure_bytes,
+    ensure_contiguous_ndarray,
+    ensure_text,
+    ensure_writable_contiguous_ndarray,
+)
 
 
 def test_ensure_text():
@@ -93,6 +98,45 @@ def test_ensure_contiguous_ndarray_writeable():
         assert m.flags.writeable == writeable
         m = ensure_contiguous_ndarray(memoryview(a))
         assert m.flags.writeable == writeable
+
+
+@pytest.mark.parametrize(
+    "buf",
+    [
+        bytearray(b"adsdasdas"),
+        memoryview(bytearray(b"adsdasdas")),
+        array.array("B", b"qwertyuiqwertyui"),
+        np.arange(100, dtype=np.int64),
+        np.arange(12, dtype="f4").reshape(3, 4),
+        np.arange(12, dtype="f4").reshape(3, 4, order="F"),
+    ],
+)
+@pytest.mark.parametrize("flatten", [True, False])
+def test_ensure_writable_contiguous_ndarray(buf, flatten):
+    a = ensure_writable_contiguous_ndarray(buf, flatten=flatten)
+    assert isinstance(a, np.ndarray)
+    assert a.flags.writeable
+    assert np.shares_memory(a, memoryview(buf))
+    assert a.shape == ((a.size,) if flatten else memoryview(buf).shape)
+
+
+@pytest.mark.parametrize(
+    "buf",
+    [
+        b"adsdasdas",
+        memoryview(b"adsdasdas"),
+        np.frombuffer(b"adsdasdas", dtype="u1"),
+        memoryview(np.frombuffer(b"adsdasdas", dtype="u1")),
+    ],
+)
+def test_ensure_writable_contiguous_ndarray_err_read_only(buf):
+    with pytest.raises(ValueError, match="read-only"):
+        ensure_writable_contiguous_ndarray(buf)
+
+
+def test_ensure_writable_contiguous_ndarray_err_max_buffer_size():
+    with pytest.raises(ValueError, match="Codec does not support buffers of > 9 bytes"):
+        ensure_writable_contiguous_ndarray(bytearray(10), max_buffer_size=9)
 
 
 def test_ensure_contiguous_ndarray_max_buffer_size():

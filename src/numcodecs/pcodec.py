@@ -4,7 +4,11 @@ from typing import Literal
 from pcodec import ChunkConfig, DeltaSpec, ModeSpec, PagingSpec, standalone
 
 from numcodecs.abc import Codec
-from numcodecs.compat import ensure_bytes, ensure_contiguous_ndarray
+from numcodecs.compat import (
+    ensure_bytes,
+    ensure_contiguous_ndarray,
+    ensure_writable_contiguous_ndarray,
+)
 
 DEFAULT_MAX_PAGE_N = 262144
 
@@ -122,7 +126,7 @@ class PCodec(Codec):
     def decode(self, buf, out=None):
         buf = ensure_bytes(buf)
         if out is not None:
-            out = ensure_contiguous_ndarray(out)
+            out = ensure_writable_contiguous_ndarray(out)
             standalone.simple_decompress_into(buf, out)
             return out
         else:

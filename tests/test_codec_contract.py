@@ -4,6 +4,7 @@ These tests pin down the contract that the type annotations on `Codec` describe:
 
 - `encode` and `decode` return a buffer-like object (one that exports the buffer protocol).
 - `decode(buf, out=out)` writes into `out` and returns that same object.
+- `decode(buf, out=out)` raises, and leaves `out` unchanged, when `out` is read-only.
 - `get_config()` holds an `id` and JSON-serializable values, and `from_config` rebuilds an
   equal codec from it once `id` is removed.
 """
@@ -190,6 +191,18 @@ def test_decode_into_bytearray_returns_out(codec_id: str) -> None:
     out = bytearray(data.nbytes)
     assert codec.decode(enc, out=out) is out
     assert bytes(out) == np.asarray(memoryview(expected)).tobytes()
+
+
+@pytest.mark.parametrize("codec_id", _params(set()))
+def test_decode_err_read_only_out(codec_id: str) -> None:
+    codec, data = _codec(codec_id), CASES[codec_id].data
+    enc = codec.encode(data)
+    out = np.zeros_like(data)
+    before = out.copy()
+    out.flags.writeable = False
+    with pytest.raises((ValueError, TypeError, BufferError)):
+        codec.decode(enc, out=out)
+    assert np.array_equal(out, before)
 
 
 # Rebuilding the codec from its config constructs it again, outside `_codec`.
