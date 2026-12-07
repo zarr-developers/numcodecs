@@ -14,6 +14,22 @@
 
 ## Unreleased
 
+### Deprecations
+
+* The `Pickle` codec is deprecated and will be removed in numcodecs 0.19.0. Constructing
+  it, directly or through `numcodecs.get_codec({"id": "pickle"})`, emits a
+  `DeprecationWarning`. Encoding and decoding still work until removal, and decoding still
+  requires the opt-in described in
+  [GHSA-jqc8-qjfv-5m6r](https://github.com/zarr-developers/numcodecs/security/advisories/GHSA-jqc8-qjfv-5m6r).
+  To encode arrays of Python objects, use `VLenUTF8`, `VLenBytes`, `VLenArray`, `JSON` or
+  `MsgPack` instead. {issue}`706`
+
+### Fixes
+
+* Update the bundled Zstandard from 1.5.6 to 1.6.0, which fixes CVE-2026-124851 (streaming
+  decompression of malformed data could expose uninitialized memory). Zstandard is now
+  vendored in `third_party/zstd-1.6.0` rather than taken from the `c-blosc` submodule.
+
 ### Maintenance
 
 * Build wheels for CPython 3.15 and free-threaded CPython 3.15t, using cibuildwheel 4.3.5,

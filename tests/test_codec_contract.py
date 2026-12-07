@@ -205,6 +205,8 @@ def test_decode_err_read_only_out(codec_id: str) -> None:
     assert np.array_equal(out, before)
 
 
+# Rebuilding the codec from its config constructs it again, outside `_codec`.
+@pytest.mark.filterwarnings("ignore:The Pickle codec is deprecated:DeprecationWarning")
 @pytest.mark.parametrize("codec_id", _params(set()))
 def test_config_round_trip(codec_id: str) -> None:
     codec = _codec(codec_id)
