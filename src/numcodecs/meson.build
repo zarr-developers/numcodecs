@@ -92,9 +92,8 @@ if not zstd_dep.found()
     '../../third_party/zstd-1.6.0/dictBuilder/zdict.c',
   )
 
-  # Assembly files — meson handles .S natively, but MSVC can't compile them.
-  # zstd only uses its assembly on Linux and macOS (ZSTD_ASM_SUPPORTED in
-  # common/portability_macros.h), so nothing is lost by skipping it here.
+  # On x86-64, skip the GNU-style .S source for MSVC-style compilers.
+  # Other compilers keep the existing assembly-source path.
   if host_machine.cpu_family() == 'x86_64' and not msvc
     zstd_sources += files(
       '../../third_party/zstd-1.6.0/decompress/huf_decompress_amd64.S',
