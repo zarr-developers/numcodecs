@@ -38,6 +38,8 @@ license-files = [
     "LICENSE.txt",
     "c-blosc/LICENSE.txt",
     "c-blosc/LICENSES/*",
+    "third_party/zstd-1.6.0/LICENSE",
+    "third_party/zstd-1.6.0/COPYING",
 ]
 
 [project.urls]
@@ -208,29 +210,26 @@ extend-select = [
     "UP",
 ]
 ignore = [
-    "FURB101",
-    "FURB103",
-    "PT001",
     "PT011",
-    "PT012",
     "PT031",
     "RET505",
     "RET506",
     "SIM108",
     "TRY003",
     "TRY301",
-    "UP007",
     # https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
     "W191",
     "E111",
     "E114",
     "E117",
+    "D203",
     "D206",
     "D300",
     "Q000",
     "Q001",
     "Q002",
     "Q003",
+    "Q004",
     "COM812",
     "COM819",
 ]
