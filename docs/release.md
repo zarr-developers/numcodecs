@@ -58,7 +58,8 @@
   and the `zfpy` extra now requires zfpy >= 1.0.1. {issue}`892`
 * Source builds with MSVC no longer fail at `meson setup` on zstd's assembly file, and
   now build the vendored Blosc's SSE2 shuffle, which was never enabled with MSVC.
-  AVX2 stays off with MSVC, because the AVX2 flags apply to all of Blosc and would
+  For MSVC-style compilers, Meson leaves AVX2 off by default and rejects
+  `-Davx2=enabled` at setup. The AVX2 flags would apply to all of Blosc and
   produce a binary that only runs on CPUs with AVX2. {issue}`866`
 
 (release_0.17.1)=
