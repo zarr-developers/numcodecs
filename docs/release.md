@@ -14,6 +14,11 @@
 
 ## Unreleased
 
+### Documentation
+
+* Add the Base64 codec to the filter API reference, with an encoding and decoding example.
+  By {user}`Wentao Tong <tongwentao>`, {issue}`587`
+
 ### Deprecations
 
 * The `Pickle` codec is deprecated and will be removed in numcodecs 0.19.0. Constructing
