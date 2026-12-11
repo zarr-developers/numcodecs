@@ -74,6 +74,15 @@ def test_backwards_compatibility():
         ([b"11", b"11"], None),
         ([b"11", b"1", b"1"], None),
         ([{b"key": b"value"}, [b"list", b"of", b"strings"]], object),
+        (0, None),
+        (3.14, None),
+        (True, None),
+        ("value", None),
+        (b"value", None),
+        ("value", object),
+        (b"value", object),
+        (None, object),
+        ({"key": "value"}, object),
     ],
 )
 def test_non_numpy_inputs(input_data, dtype):
@@ -84,6 +93,47 @@ def test_non_numpy_inputs(input_data, dtype):
     expect = np.array(input_data, dtype=dtype)
     assert expect.shape == actual.shape
     assert np.array_equal(expect, actual)
+
+
+@pytest.mark.parametrize(
+    ("value", "dtype"),
+    [
+        ("value", object),
+        (b"value", object),
+        (0, object),
+        (3.14, object),
+        (None, object),
+        ({"a": 1}, object),
+        ([1, 2, 3], object),
+        ([], object),
+        (42, "i4"),
+        (3.14, "f8"),
+        (True, bool),
+        ("hello", "U5"),
+        (b"hello", "S5"),
+    ],
+)
+def test_encode_decode_0d_arrays(value, dtype):
+    codec = MsgPack()
+    arr = np.empty((), dtype=dtype)
+    arr[()] = value
+    original = list(value) if isinstance(value, list) else value
+
+    encoded = codec.encode(arr)
+    if isinstance(value, list):
+        assert value == original
+        assert arr[()] == original
+
+    decoded = codec.decode(encoded)
+    assert decoded.shape == ()
+    assert decoded.dtype == arr.dtype
+    assert decoded[()] == arr[()]
+
+    out = np.empty((), dtype=dtype)
+    returned = codec.decode(encoded, out=out)
+    assert returned is out
+    assert out.shape == ()
+    assert out[()] == arr[()]
 
 
 def test_encode_decode_shape_dtype_preserved():
