@@ -386,6 +386,7 @@ At runtime, version is read via `importlib.metadata.version('numcodecs')` instea
 
 ```python
 from importlib.metadata import version
+
 __version__ = version("numcodecs")
 ```
 
