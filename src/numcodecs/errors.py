@@ -31,3 +31,24 @@ class UnsafeDecodeError(RuntimeError):
     An exception that is raised when a codec refuses to decode data because decoding
     could execute arbitrary code, and the running process has not opted in.
     """
+
+
+class DecodeError(ValueError, RuntimeError):
+    """
+    An exception that is raised when a codec cannot decode its input because the input
+    is malformed or truncated. Currently only `Blosc` raises it.
+
+    Before it was added, `Blosc` usually raised `RuntimeError` for undecodable input. It
+    subclasses `RuntimeError` so that handlers written for that catch it, and
+    `ValueError` because the input is invalid.
+    """
+
+
+class DecompressedSizeLimitError(RuntimeError):
+    """
+    An exception that is raised when a codec refuses to decode data because the output
+    would be larger than `numcodecs.limits.MAX_DECOMPRESS_BYTES`.
+
+    It subclasses `RuntimeError`, which `Zstd` and `LZ4` also raise for input they cannot
+    decode, so catch this exception first to tell the two cases apart.
+    """

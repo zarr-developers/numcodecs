@@ -1,5 +1,7 @@
 import itertools
+import struct
 import subprocess
+import tracemalloc
 
 import numpy as np
 import pytest
@@ -192,3 +194,48 @@ def test_multi_frame():
     assert codec.decode(bytes_val + hola + mundo) == b"Hello World!Hola Mundo!"
     # unknown size frame in the middle
     assert codec.decode(hola + bytes_val + mundo) == b"Hola Hello World!Mundo!"
+
+
+def zstd_frame(content_size, blocks):
+    """A single-segment frame that declares `content_size` in eight bytes."""
+    return b"\x28\xb5\x2f\xfd\xe0" + struct.pack("<Q", content_size) + blocks
+
+
+def test_decode_most_compressible_frame():
+    # A run-length block stores the maximum of 128 KiB in four bytes, the best ratio a
+    # valid frame can reach.
+    block_size = 128 * 1024
+    for n_blocks in (1, 2, 64):
+        size = n_blocks * block_size
+        block = struct.pack("<I", (block_size << 3) | 2)[:3] + b"A"
+        last_block = struct.pack("<I", (block_size << 3) | 3)[:3] + b"A"
+        frame = zstd_frame(size, block * (n_blocks - 1) + last_block)
+        assert Zstd().decode(frame) == b"A" * size
+        assert Zstd().decode(frame * 2) == b"A" * (2 * size)
+
+
+@pytest.mark.parametrize(
+    "sizes",
+    [
+        # a 16-byte frame has room for at most five blocks of 128 KiB
+        [5 * 128 * 1024 + 1],
+        [64 * 1024 * 1024],
+        [2**63],
+        [32 * 1024 * 1024] * 2,
+        # the 64-bit sum of the declared sizes wraps around to 1
+        [2**63, 2**63, 1],
+    ],
+)
+def test_err_decode_impossible_size(sizes):
+    # A frame cannot decode to more than 128 KiB for every three bytes it holds, so a
+    # header that says otherwise is refused before the output is allocated.
+    empty_block = b"\x01\x00\x00"
+    enc = b"".join(zstd_frame(size, empty_block) for size in sizes)
+    tracemalloc.start()
+    try:
+        with pytest.raises(RuntimeError, match="Zstd decompression error: invalid input data"):
+            Zstd().decode(enc)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 1024 * 1024
