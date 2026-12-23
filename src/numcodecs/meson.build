@@ -89,9 +89,13 @@ else
   if blosc_dir == '' or not fs.is_dir(blosc_dir)
     error('could not find the c-blosc source directory named in subprojects/c-blosc.wrap')
   endif
+  # Skip dotfiles (.DS_Store, editor swap files) and patch/editor backups, which
+  # are not part of the overlay.
   overlay_files = run_command(py, '-c',
     'import pathlib, sys; d = pathlib.Path(sys.argv[1]); '
-    + 'print("\\n".join(sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file())))',
+    + 'print("\\n".join(sorted(p.relative_to(d).as_posix() for p in d.rglob("*") '
+    + 'if p.is_file() and not any(part.startswith(".") for part in p.relative_to(d).parts) '
+    + 'and not p.name.endswith(("~", ".orig", ".rej")))))',
     overlay_dir, check: true).stdout().strip().split('\n')
   foreach f : overlay_files
     f = f.strip()
