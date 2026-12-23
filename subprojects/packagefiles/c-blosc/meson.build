@@ -20,6 +20,8 @@ endif
 
 sources = files(
   'blosc/blosc.c',
+  # This directory's blosc/blosclz.c replaces c-blosc's copy: it carries security
+  # fixes that are not yet in a c-blosc release. See VENDORED.txt.
   'blosc/blosclz.c',
   'blosc/fastcopy.c',
   'blosc/shuffle.c',

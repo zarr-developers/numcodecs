@@ -31,7 +31,14 @@ if not lz4_dep.found()
 endif
 
 blosc_dep = dependency('blosc', required: get_option('system_blosc'), allow_fallback: false)
-if not blosc_dep.found()
+if blosc_dep.found()
+  # The fixes in subprojects/packagefiles/c-blosc are not in a c-blosc release yet.
+  warning('Building against the system c-blosc ' + blosc_dep.version()
+    + '. numcodecs bundles a blosclz decoder with fixes for a heap out-of-bounds write'
+    + ' (GHSA-mh9h-v2h2-xr8x) that no c-blosc release contains yet, so this build is'
+    + ' vulnerable unless the system library carries them.'
+    + ' See subprojects/packagefiles/c-blosc/VENDORED.txt.')
+else
   # zlib is only needed by blosc; it is not built when using a system blosc.
   zlib_dep = dependency('zlib', required: get_option('system_zlib'), allow_fallback: false)
   if not zlib_dep.found()
@@ -133,6 +140,7 @@ py.install_sources(
   'fixedscaleoffset.py',
   'gzip.py',
   'json.py',
+  'limits.py',
   'lzma.py',
   'msgpacks.py',
   'ndarray_like.py',

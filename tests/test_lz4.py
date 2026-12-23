@@ -1,4 +1,6 @@
 import itertools
+import struct
+import tracemalloc
 
 import numpy as np
 import pytest
@@ -81,3 +83,28 @@ def test_max_buffer_size():
     for codec in codecs:
         assert codec.max_buffer_size == 0x7E000000
         check_max_buffer_size(codec)
+
+
+def test_decode_most_compressible_block():
+    # One literal, a match extended by `n_ext` bytes of 255 each, and the five literals that
+    # must end a block: no valid block expands by more than this.
+    for n_ext in (0, 1, 2, 10, 1000, 100_000):
+        match_length = 4 + 15 + 255 * n_ext + 254
+        block = b"\x1fA\x01\x00" + b"\xff" * n_ext + b"\xfe" + b"\x50AAAAA"
+        size = 1 + match_length + 5
+        assert LZ4().decode(struct.pack("<I", size) + block) == b"A" * size
+
+
+@pytest.mark.parametrize("payload_size", [0, 1, 100])
+def test_err_decode_impossible_size(payload_size):
+    # A block of n bytes cannot decode to more than 255 * n bytes, so a header that says
+    # otherwise is refused before the output is allocated.
+    for size in (255 * payload_size + 1, 64 * 1024 * 1024):
+        tracemalloc.start()
+        try:
+            with pytest.raises(RuntimeError, match="LZ4 decompression error: invalid input data"):
+                LZ4().decode(struct.pack("<I", size) + bytes(payload_size))
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert peak < 1024 * 1024
