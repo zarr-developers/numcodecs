@@ -75,23 +75,32 @@ else
   # meson copies subprojects/packagefiles/c-blosc over the c-blosc sources only
   # when it extracts them, so a tree extracted before the overlay last changed
   # would build without that change (such as the blosclz.c security fix) and
-  # ship it in an sdist. Refuse to build from a stale copy. The list below must
-  # name every file in subprojects/packagefiles/c-blosc.
+  # ship it in an sdist. Refuse to build from a stale copy. fs.read, unlike
+  # fs.hash, makes meson reconfigure when one of the files changes.
   fs = import('fs')
   subprojects_dir = meson.project_source_root() / 'subprojects'
+  overlay_dir = subprojects_dir / 'packagefiles' / 'c-blosc'
   blosc_dir = ''
   foreach line : fs.read(subprojects_dir / 'c-blosc.wrap').split('\n')
     if line.startswith('directory = ')
       blosc_dir = subprojects_dir / line.substring(12).strip()
     endif
   endforeach
-  foreach f : ['meson.build', 'meson.options', 'VENDORED.txt',
-               'blosc/blosclz.c', 'blosc/shuffle-generic-neon.c']
-    overlay = subprojects_dir / 'packagefiles' / 'c-blosc' / f
+  if blosc_dir == '' or not fs.is_dir(blosc_dir)
+    error('could not find the c-blosc source directory named in subprojects/c-blosc.wrap')
+  endif
+  overlay_files = run_command(py, '-c',
+    'import pathlib, sys; d = pathlib.Path(sys.argv[1]); '
+    + 'print("\\n".join(sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file())))',
+    overlay_dir, check: true).stdout().strip().split('\n')
+  foreach f : overlay_files
+    f = f.strip()
+    overlay = overlay_dir / f
     extracted = blosc_dir / f
-    if not fs.is_file(extracted) or fs.hash(overlay, 'sha256') != fs.hash(extracted, 'sha256')
-      error(f'@extracted@ differs from @overlay@. The c-blosc sources were extracted '
-        + 'before the overlay changed; delete @blosc_dir@ and build again.')
+    if not fs.is_file(extracted) or fs.read(overlay) != fs.read(extracted)
+      error(f'@extracted@ differs from @overlay@. The c-blosc sources were '
+        + f'extracted before the overlay changed, or the overlay has uncommitted '
+        + f'changes; delete @blosc_dir@ and build again.')
     endif
   endforeach
 endif
