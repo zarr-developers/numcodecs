@@ -1,7 +1,7 @@
 import numpy as np
 
 from .abc import Codec
-from .compat import ensure_ndarray, ndarray_copy
+from .compat import check_dtype_conversion, ensure_ndarray, ensure_scalar_dtype, ndarray_copy
 
 
 class Delta(Codec):
@@ -41,13 +41,17 @@ class Delta(Codec):
     codec_id = 'delta'
 
     def __init__(self, dtype, astype=None):
-        self.dtype = np.dtype(dtype)
+        self.dtype = ensure_scalar_dtype(dtype)
         if astype is None:
             self.astype = self.dtype
         else:
-            self.astype = np.dtype(astype)
+            self.astype = ensure_scalar_dtype(astype)
         if self.dtype == np.dtype(object) or self.astype == np.dtype(object):
             raise ValueError('object arrays are not supported')
+        check_dtype_conversion(self.astype, self.dtype)
+        if self.dtype.kind == 'M':
+            # `encode` stores differences, and the difference of two datetimes is a timedelta
+            check_dtype_conversion(self.astype, np.dtype('m8'))
 
     def encode(self, buf):
         # normalise input

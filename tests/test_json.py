@@ -1,4 +1,5 @@
 import itertools
+import json
 
 import numpy as np
 import pytest
@@ -8,7 +9,9 @@ from tests.common import (
     check_backwards_compatibility,
     check_config,
     check_encode_decode_array,
+    check_err_decode_corrupt_items,
     check_repr,
+    corrupt_items,
     greetings,
 )
 
@@ -83,3 +86,42 @@ def test_non_numpy_inputs(input_data, dtype):
     for codec in codecs:
         output_data = codec.decode(codec.encode(data))
         assert input_data == output_data.tolist()
+
+
+nested_lists = np.empty(2, dtype=object)
+nested_lists[:] = [[1, 2], [3, 4]]
+
+
+@pytest.mark.parametrize(
+    'arr',
+    [
+        np.array(5),
+        np.array(None, dtype=object),
+        np.empty(0, dtype=object),
+        np.empty((3, 0), dtype='f8'),
+        np.empty((0, 3, 0), dtype='f8'),
+        np.empty(0, dtype=np.longdouble),
+        nested_lists,
+        np.arange(24, dtype='>i2').reshape(2, 3, 4),
+        np.array([['a'], ['b']], dtype='U1000'),
+    ],
+)
+def test_encode_decode_edge_cases(arr):
+    codec = JSON()
+    dec = codec.decode(codec.encode(arr))
+    assert dec.shape == arr.shape
+    assert dec.dtype == arr.dtype
+    assert dec.tolist() == arr.tolist()
+
+
+@pytest.mark.parametrize('out', [None, np.empty(1, dtype=object)])
+@pytest.mark.parametrize('items', corrupt_items)
+def test_decode_corrupt_items(items, out):
+    check_err_decode_corrupt_items(JSON(), json.dumps(items).encode(), out)
+
+
+def test_decode_mismatched_out_shape():
+    buf = JSON().encode(np.arange(10, dtype='i4'))
+    out = np.empty(2, dtype='i4')
+    with pytest.raises(ValueError, match='shape does not match out'):
+        JSON().decode(buf, out=out)

@@ -14,13 +14,17 @@ from cpython.memoryview cimport PyMemoryView_GET_BUFFER
 
 from .compat_ext cimport PyBytes_RESIZE, ensure_contiguous_memoryview
 
+from . import limits
 from .compat import ensure_contiguous_ndarray
 from .abc import Codec
+from .errors import DecodeError
 
 
 cdef extern from "blosc.h":
     cdef enum:
         BLOSC_MAX_OVERHEAD,
+        BLOSC_MIN_HEADER_LENGTH,
+        BLOSC_VERSION_FORMAT,
         BLOSC_VERSION_STRING,
         BLOSC_VERSION_DATE,
         BLOSC_NOSHUFFLE,
@@ -29,6 +33,7 @@ cdef extern from "blosc.h":
         BLOSC_MAX_BUFFERSIZE,
         BLOSC_MAX_THREADS,
         BLOSC_MAX_TYPESIZE,
+        BLOSC_MAX_BLOCKSIZE,
         BLOSC_DOSHUFFLE,
         BLOSC_DOBITSHUFFLE,
         BLOSC_MEMCPYED
@@ -72,6 +77,16 @@ BITSHUFFLE = BLOSC_BITSHUFFLE
 AUTOSHUFFLE = -1
 # automatic block size - let blosc decide
 AUTOBLOCKS = 0
+
+# How c-blosc splits blocks, from blosc.c, which does not export these. Bit 4 of the
+# header flags is set when the blocks of a frame are not split. A block is otherwise
+# split into one stream per byte of the type, if the type size is at most
+# `_MAX_SPLITS` and each stream holds at least `_MIN_BUFFERSIZE` bytes. A last block
+# shorter than the block size is never split.
+cdef enum:
+    _DONT_SPLIT = 0x10
+    _MAX_SPLITS = 16
+    _MIN_BUFFERSIZE = 128
 
 # computed once at import; blosc_list_compressors() fills a static buffer without locking
 _COMPRESSORS = tuple(blosc_list_compressors().decode('ascii').split(','))
@@ -124,6 +139,108 @@ def set_nthreads(int nthreads):
         return blosc_set_nthreads(nthreads)
 
 
+cdef int _check_header_length(const Py_buffer* source_pb) except -1:
+    """Raise DecodeError if `source_pb` is too short to hold a blosc header."""
+    if source_pb.len < BLOSC_MIN_HEADER_LENGTH:
+        raise DecodeError(
+            'buffer too small to contain a blosc header; expected at least %s bytes, '
+            'got %s' % (BLOSC_MIN_HEADER_LENGTH, source_pb.len)
+        )
+    return 0
+
+
+cdef int _check_frame(const Py_buffer* source_pb, size_t* nbytes) except -1:
+    """Raise DecodeError unless `source_pb` holds a blosc header and the whole
+    compressed frame that header declares, and store the declared decompressed size
+    in `nbytes`.
+
+    c-blosc bounds every read against the compressed size stored in the header, so
+    the header must not claim more bytes than `source_pb` holds. This is the check
+    `blosc_cbuffer_validate` performs, except that trailing bytes after the
+    compressed frame are tolerated.
+
+    It also applies the checks c-blosc makes on the format version, the sizes and the
+    block layout in the header, so that a header c-blosc would reject anyway is
+    rejected before `decompress` allocates `nbytes` for the output. This does not
+    bound the ratio of output to input size: the block offsets are only checked by
+    c-blosc while it decodes, and valid frames of highly compressible data have large
+    ratios too.
+
+    The block layout check does not depend on the c-blosc version. c-blosc before
+    1.21.7 decodes a split block whose size is not a multiple of the type size
+    without writing the last `blocksize % typesize` bytes of the block.
+    """
+    cdef size_t cbytes, blocksize, typesize, nblocks
+    cdef int flags
+    cdef const unsigned char* header
+    _check_header_length(source_pb)
+    header = <const unsigned char*>source_pb.buf
+    # the readers below report every size as 0 for a format version they do not know
+    if header[0] != BLOSC_VERSION_FORMAT:
+        raise DecodeError(
+            'the blosc header declares format version %s; expected %s' % (
+                header[0], BLOSC_VERSION_FORMAT
+            )
+        )
+    blosc_cbuffer_sizes(source_pb.buf, nbytes, &cbytes, &blocksize)
+    if cbytes < BLOSC_MIN_HEADER_LENGTH:
+        raise DecodeError(
+            'the blosc header declares %s compressed bytes, fewer than the %s-byte '
+            'header' % (cbytes, BLOSC_MIN_HEADER_LENGTH)
+        )
+    if cbytes > <size_t>source_pb.len:
+        raise DecodeError(
+            'the blosc header declares %s compressed bytes, but the buffer holds %s '
+            'bytes' % (cbytes, source_pb.len)
+        )
+    if nbytes[0] > BLOSC_MAX_BUFFERSIZE:
+        raise DecodeError(
+            'the blosc header declares %s decompressed bytes, more than the maximum '
+            'of %s' % (nbytes[0], BLOSC_MAX_BUFFERSIZE)
+        )
+    if nbytes[0] == 0:
+        # c-blosc decodes an empty frame without looking at the rest of the header
+        return 0
+    if blocksize == 0 or blocksize > nbytes[0] or blocksize > BLOSC_MAX_BLOCKSIZE:
+        raise DecodeError(
+            'the blosc header declares a block size of %s bytes, which is not valid '
+            'for %s decompressed bytes' % (blocksize, nbytes[0])
+        )
+    blosc_cbuffer_metainfo(source_pb.buf, &typesize, &flags)
+    if typesize == 0:
+        raise DecodeError('the blosc header declares a type size of 0')
+    if flags & BLOSC_MEMCPYED:
+        if cbytes != nbytes[0] + BLOSC_MAX_OVERHEAD:
+            raise DecodeError(
+                'the blosc header declares an uncompressed frame of %s bytes, but '
+                '%s compressed bytes; expected %s' % (
+                    nbytes[0], cbytes, nbytes[0] + BLOSC_MAX_OVERHEAD
+                )
+            )
+    else:
+        nblocks = nbytes[0] // blocksize + (nbytes[0] % blocksize != 0)
+        if nblocks > (cbytes - BLOSC_MIN_HEADER_LENGTH) // 4:
+            raise DecodeError(
+                'the blosc header declares %s blocks, but %s compressed bytes cannot '
+                'hold their offsets' % (nblocks, cbytes)
+            )
+        # The frame has at least one block of `blocksize` bytes, because `blocksize`
+        # is at most `nbytes`. If c-blosc splits that block, each of the `typesize`
+        # streams decodes to `blocksize // typesize` bytes. `flags` holds only the
+        # three lowest bits of the flags byte, so read the split flag from the header.
+        if (
+            not (header[2] & _DONT_SPLIT)
+            and typesize <= _MAX_SPLITS
+            and blocksize // typesize >= _MIN_BUFFERSIZE
+            and blocksize % typesize != 0
+        ):
+            raise DecodeError(
+                'the blosc header declares split blocks of %s bytes, which is not a '
+                'multiple of the type size of %s bytes' % (blocksize, typesize)
+            )
+    return 0
+
+
 def _cbuffer_sizes(source):
     """Return information about a compressed buffer, namely the number of uncompressed
     bytes (`nbytes`) and compressed (`cbytes`).  It also returns the `blocksize` (which
@@ -144,6 +261,7 @@ def _cbuffer_sizes(source):
     # obtain source memoryview
     source_mv = ensure_contiguous_memoryview(source)
     source_pb = PyMemoryView_GET_BUFFER(source_mv)
+    _check_header_length(source_pb)
 
     # determine buffer size
     blosc_cbuffer_sizes(source_pb.buf, &nbytes, &cbytes, &blocksize)
@@ -156,17 +274,22 @@ def cbuffer_complib(source):
     cdef:
         memoryview source_mv
         const Py_buffer* source_pb
+        const char* complib_ptr
 
     # obtain source memoryview
     source_mv = ensure_contiguous_memoryview(source)
     source_pb = PyMemoryView_GET_BUFFER(source_mv)
+    _check_header_length(source_pb)
 
-    # determine buffer size
-    complib = blosc_cbuffer_complib(source_pb.buf)
+    # determine compression library
+    complib_ptr = blosc_cbuffer_complib(source_pb.buf)
+    if complib_ptr == NULL:
+        raise DecodeError(
+            'the blosc header names unknown compression library code %s'
+            % ((<const unsigned char*>source_pb.buf)[2] >> 5)
+        )
 
-    complib = complib.decode('ascii')
-
-    return complib
+    return complib_ptr.decode('ascii')
 
 
 def _cbuffer_metainfo(source):
@@ -190,6 +313,7 @@ def _cbuffer_metainfo(source):
     # obtain source memoryview
     source_mv = ensure_contiguous_memoryview(source)
     source_pb = PyMemoryView_GET_BUFFER(source_mv)
+    _check_header_length(source_pb)
 
     # determine buffer size
     blosc_cbuffer_metainfo(source_pb.buf, &typesize, &flags)
@@ -343,6 +467,11 @@ def decompress(source, dest=None):
     dest : bytes
         Object containing decompressed data.
 
+    Notes
+    -----
+    If `dest` is not provided, the size of the output is limited by
+    ``numcodecs.limits.MAX_DECOMPRESS_BYTES``, which is not set by default.
+
     """
     cdef:
         int ret
@@ -352,7 +481,7 @@ def decompress(source, dest=None):
         memoryview dest_mv
         Py_buffer* dest_pb
         char* dest_ptr
-        size_t nbytes, cbytes, blocksize
+        size_t nbytes
 
     # obtain source memoryview
     source_mv = ensure_contiguous_memoryview(source)
@@ -361,11 +490,13 @@ def decompress(source, dest=None):
     # get source pointer
     source_ptr = <const char*>source_pb.buf
 
-    # determine buffer size
-    blosc_cbuffer_sizes(source_ptr, &nbytes, &cbytes, &blocksize)
+    _check_frame(source_pb, &nbytes)
 
     # setup destination buffer
     if dest is None:
+        # the header checks in `_check_frame` do not bound the declared size, so a few
+        # bytes can declare 2 GiB
+        limits._check_decompressed_size('Blosc', nbytes, limits.MAX_DECOMPRESS_BYTES)
         # allocate memory
         dest_1d = dest = PyBytes_FromStringAndSize(NULL, nbytes)
     else:
@@ -384,6 +515,10 @@ def decompress(source, dest=None):
             raise ValueError('destination buffer too small; expected at least %s, '
                              'got %s' % (nbytes, dest_nbytes))
 
+        # c-blosc returns 0 for an empty frame, which would read as an error below
+        if nbytes == 0:
+            return dest
+
         # perform decompression
         if _get_use_threads():
             # allow blosc to use threads internally
@@ -399,7 +534,13 @@ def decompress(source, dest=None):
 
     # handle errors
     if ret <= 0:
-        raise RuntimeError('error during blosc decompression: %d' % ret)
+        raise DecodeError('error during blosc decompression: %d' % ret)
+    # c-blosc returns the number of bytes it wrote, so a smaller count means part of
+    # `dest` was left unwritten
+    if <size_t>ret != nbytes:
+        raise DecodeError(
+            'blosc decompressed %s bytes, but the header declares %s' % (ret, nbytes)
+        )
 
     return dest
 
@@ -463,6 +604,12 @@ class Blosc(Codec):
         blocksize will be used.
     typesize : int, optional
         The size in bytes of uncompressed array elements.
+
+    Notes
+    -----
+    A small amount of compressed data can decode to a very large output. When reading data
+    from untrusted sources, set ``numcodecs.limits.MAX_DECOMPRESS_BYTES`` or the
+    ``NUMCODECS_MAX_DECOMPRESS_BYTES`` environment variable to limit it.
 
     See Also
     --------

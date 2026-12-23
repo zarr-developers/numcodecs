@@ -10,9 +10,77 @@
 ## Unreleased
 -->
 
-(unreleased)=
+(release_0.18.0)=
 
-## Unreleased
+## 0.18.0
+
+### Security
+
+* `Blosc.decode` and `numcodecs.blosc.decompress` no longer read past the end of a
+  buffer that is shorter than the compressed size its Blosc header declares. A crafted
+  or truncated chunk could make decoding return adjacent process memory as array data,
+  or crash the interpreter. Decoding such input, or any other input c-blosc rejects, now
+  raises the new `numcodecs.errors.DecodeError`. `numcodecs.blosc.cbuffer_complib` raises
+  it for input shorter than a Blosc header, or whose header names an unknown compression
+  library, which used to crash the interpreter. Decoding also rejects, before allocating
+  the output, a header whose format version, block sizes or type size c-blosc would
+  reject anyway. It rejects a frame whose split blocks are not a multiple of the type
+  size as well. c-blosc before 1.21.7 decoded such a frame without writing the end of
+  each block, so the decoded data contained uninitialized memory.
+  Input that c-blosc rejected usually raised `RuntimeError`. `DecodeError` subclasses it,
+  so existing handlers still work, and also `ValueError`, because the input is invalid.
+  An encoded empty array, which used to raise on decode, now decodes.
+  See [GHSA-mrj2-gf9j-m6gh](https://github.com/zarr-developers/numcodecs/security/advisories/GHSA-mrj2-gf9j-m6gh).
+* Fix a heap out-of-bounds write when decoding a crafted Blosc chunk. The `blosclz` decoder
+  in the bundled c-blosc let a match length overflow, which moved its output pointer before
+  the start of the output buffer. On 32-bit platforms, a large match length could also pass
+  the check against the end of the buffer. numcodecs now builds a patched `blosclz.c`, kept
+  in `third_party/c-blosc-patched`, with the fix from c-blosc pull request 411 and a
+  corrected check for 32-bit platforms. No c-blosc release contains these fixes yet, so
+  builds that use `-Dsystem_blosc=enabled` stay vulnerable unless the system library is
+  patched. Such builds now print a warning when they are configured.
+  [GHSA-mh9h-v2h2-xr8x](https://github.com/zarr-developers/numcodecs/security/advisories/GHSA-mh9h-v2h2-xr8x)
+* `AsType`, `Categorize`, `Delta`, `FixedScaleOffset`, `Quantize` and `VLenArray` raise
+  `ValueError` for structured and subarray data types, for extended precision data types
+  that contain padding (`longdouble` and `clongdouble` on x86), and for the variable-width
+  `StringDType`, except as the `decode_dtype` of `AsType`. `AsType`, `Delta` and
+  `FixedScaleOffset` also refuse to convert between timedelta and fixed-width string data
+  types, `VLenArray` refuses to encode timedelta arrays as fixed-width strings, and `Delta`
+  refuses to store differences of datetimes as strings. With such data types in the codec
+  configuration, encoding and decoding could return uninitialized or freed memory or,
+  depending on the numpy version, read and write out of bounds. Existing arrays that use
+  `longdouble` or `clongdouble` with these codecs can no longer be read on x86. `AsType`
+  also no longer crashes the interpreter, with numpy before 2.5.5, when it converts bytes
+  strings that are not valid dates to a datetime data type; it raises `ValueError`. See
+  [GHSA-gxfm-xm57-rggc](https://github.com/zarr-developers/numcodecs/security/advisories/GHSA-gxfm-xm57-rggc).
+* `JSON.decode` and `MsgPack.decode` raise `ValueError` if the chunk does not contain every
+  element of the shape it declares, or declares a dtype other than a plain scalar type. A
+  chunk of a few bytes could allocate an arbitrarily large array, return uninitialized
+  memory or, with NumPy 2.5 and earlier, write outside the array. A chunk can still declare
+  a fixed-width string dtype with a large item size, so a small chunk from an untrusted
+  source can still cause a large allocation. See
+  [GHSA-fh4v-v99r-xmc4](https://github.com/zarr-developers/numcodecs/security/advisories/GHSA-fh4v-v99r-xmc4).
+* `VLenUTF8`, `VLenBytes` and `VLenArray` now check the declared number of items against the
+  size of the encoded data before allocating the output array, so a chunk of a few bytes can
+  no longer trigger a multi-gigabyte allocation. On 32-bit platforms, very large item counts
+  and item lengths can no longer bypass the bounds checks. See
+  [GHSA-229j-r499-mxcw](https://github.com/zarr-developers/numcodecs/security/advisories/GHSA-229j-r499-mxcw).
+* `Zstd.decode` and `LZ4.decode` allocated whatever output size the compressed data
+  declared. They now refuse, before allocating, a declared size that is impossible for the
+  amount of compressed data. Valid data can still decode to a very large output, so a new
+  setting, off by default, limits the size in bytes of the output that these two codecs and
+  `Blosc` may produce when the caller does not provide the output buffer: set
+  `numcodecs.limits.MAX_DECOMPRESS_BYTES`, which affects only the current process, or set the
+  environment variable `NUMCODECS_MAX_DECOMPRESS_BYTES` before importing numcodecs. Decoding
+  a larger output raises the new `numcodecs.errors.DecompressedSizeLimitError`, a subclass
+  of `RuntimeError`. The setting does not currently cover other codecs, including `Zlib`,
+  `GZip`, `BZ2` and `LZMA`.
+  See [GHSA-w8f8-qx83-v52p](https://github.com/zarr-developers/numcodecs/security/advisories/GHSA-w8f8-qx83-v52p).
+* `Shuffle.encode` and `Shuffle.decode` raise `ValueError` when `out` is smaller than the
+  input, instead of writing past the end of `out`. Any caller that passed an `out` smaller
+  than the input was affected. zarr-python 2.x is one such caller, but it cannot use this
+  release; its users should upgrade to numcodecs 0.15.3 once it is released.
+  See [GHSA-gj8p-prv4-94gp](https://github.com/zarr-developers/numcodecs/security/advisories/GHSA-gj8p-prv4-94gp).
 
 ### Deprecations
 
@@ -29,6 +97,14 @@
 * Update the bundled Zstandard from 1.5.6 to 1.6.0, which fixes CVE-2026-124851 (streaming
   decompression of malformed data could expose uninitialized memory). Zstandard is now
   vendored in `third_party/zstd-1.6.0` rather than taken from the `c-blosc` submodule.
+* `Fletcher32.decode` raises `ValueError` when `out` is not exactly the size of the
+  decoded data.
+* `AsType` with the variable-width `StringDType` as its `decode_dtype` writes a
+  configuration that can be read back, and accepts arrays and `out` arguments whose
+  `StringDType` differs from its own, for example in `na_object`.
+* `import numcodecs` no longer fails when a zfpy post-release such as 1.0.1.post0 is
+  installed. zfpy versions are now parsed with `packaging`, which becomes a dependency,
+  and the `zfpy` extra now requires zfpy >= 1.0.1. {issue}`892`
 
 ### Maintenance
 
@@ -48,14 +124,6 @@
 * Check the behavior every codec promises through `numcodecs.abc.Codec` in a new
   `tests/test_codec_contract.py`, and add strict static type tests in `tests/typing`, run by
   mypy and pyright in a new `typing` CI job.
-
-### Fixes
-
-* `Fletcher32.decode` raises `ValueError` when `out` is not exactly the size of the
-  decoded data.
-* `import numcodecs` no longer fails when a zfpy post-release such as 1.0.1.post0 is
-  installed. zfpy versions are now parsed with `packaging`, which becomes a dependency,
-  and the `zfpy` extra now requires zfpy >= 1.0.1. {issue}`892`
 
 (release_0.17.1)=
 

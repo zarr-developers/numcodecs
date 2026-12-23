@@ -127,6 +127,15 @@ endif
 # --- Vendored blosc ---
 blosc_dep = dependency('blosc', required: get_option('system_blosc'))
 
+if blosc_dep.found()
+  # The fixes in third_party/c-blosc-patched are not in a c-blosc release yet.
+  warning('Building against the system c-blosc ' + blosc_dep.version()
+    + '. numcodecs bundles a blosclz decoder with fixes for a heap out-of-bounds write'
+    + ' (GHSA-mh9h-v2h2-xr8x) that no c-blosc release contains yet, so this build is'
+    + ' vulnerable unless the system library carries them.'
+    + ' See third_party/c-blosc-patched/VENDORED.txt.')
+endif
+
 if not blosc_dep.found()
   # --- Vendored zlib ---
   zlib_dep = dependency('zlib', required: get_option('system_zlib'))
@@ -163,7 +172,9 @@ if not blosc_dep.found()
 
   blosc_sources = files(
     '../../c-blosc/blosc/blosc.c',
-    '../../c-blosc/blosc/blosclz.c',
+    # blosclz.c carries security fixes that are not yet in a c-blosc release.
+    # See third_party/c-blosc-patched/VENDORED.txt.
+    '../../third_party/c-blosc-patched/blosclz.c',
     '../../c-blosc/blosc/fastcopy.c',
     '../../c-blosc/blosc/shuffle.c',
     '../../c-blosc/blosc/shuffle-generic.c',
@@ -274,6 +285,7 @@ py.install_sources(
   'fixedscaleoffset.py',
   'gzip.py',
   'json.py',
+  'limits.py',
   'lzma.py',
   'msgpacks.py',
   'ndarray_like.py',
