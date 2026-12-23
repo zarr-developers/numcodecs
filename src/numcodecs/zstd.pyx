@@ -11,6 +11,7 @@ from cpython.memoryview cimport PyMemoryView_GET_BUFFER
 
 from .compat_ext cimport PyBytes_RESIZE, ensure_contiguous_memoryview
 
+from . import limits
 from .compat import ensure_contiguous_ndarray
 from .abc import Codec
 
@@ -199,6 +200,11 @@ def decompress(source, dest=None):
     dest : bytes
         Object containing decompressed data.
 
+    Notes
+    -----
+    If `dest` is not provided, the size of the output is limited by
+    ``numcodecs.limits.MAX_DECOMPRESS_BYTES``, which is not set by default.
+
     """
     cdef:
         memoryview source_mv
@@ -241,6 +247,7 @@ def decompress(source, dest=None):
 
         # setup destination buffer
         if dest is None:
+            limits._check_decompressed_size('Zstd', content_size, limits.MAX_DECOMPRESS_BYTES)
             # allocate memory
             dest_1d = dest = PyBytes_FromStringAndSize(NULL, dest_size)
         else:
@@ -296,7 +303,7 @@ cdef stream_decompress(const Py_buffer* source_pb):
         void *dest_ptr
         void *new_dst
         size_t source_size, dest_size, decompressed_size
-        size_t DEST_GROWTH_SIZE, status
+        size_t DEST_GROWTH_SIZE, max_dest_size, status
         ZSTD_inBuffer input
         ZSTD_outBuffer output
         ZSTD_DStream *zds
@@ -315,8 +322,29 @@ cdef stream_decompress(const Py_buffer* source_pb):
         # minimum dest_size is DEST_GROWTH_SIZE
         dest_size = DEST_GROWTH_SIZE
 
+    # Let the buffer grow to one byte over the limit, and no further. Output that reaches
+    # that byte is too large, and output of exactly the limit still fits. Adding one to a
+    # NumPy integer can overflow, so convert the limit first.
+    limit = limits.MAX_DECOMPRESS_BYTES
+    if limit is not None and limit <= 0:
+        raise ValueError(
+            f"numcodecs.limits.MAX_DECOMPRESS_BYTES must be a positive integer or None, got {limit!r}"
+        )
+    max_dest_size = SIZE_MAX if limit is None or limit >= SIZE_MAX else int(limit) + 1
+    if dest_size > max_dest_size:
+        dest_size = max_dest_size
+
     dest_ptr = <char *>malloc(dest_size)
+    if dest_ptr == NULL:
+        raise MemoryError()
     zds = ZSTD_createDStream()
+    if zds == NULL:
+        free(dest_ptr)
+        raise MemoryError()
+
+    # set up before the `try`, because the `finally` below frees `output.dst`
+    input = ZSTD_inBuffer(source_ptr, source_size, 0)
+    output = ZSTD_outBuffer(dest_ptr, dest_size, 0)
 
     try:
 
@@ -325,11 +353,8 @@ cdef stream_decompress(const Py_buffer* source_pb):
             status = ZSTD_initDStream(zds)
             if ZSTD_isError(status):
                 error = ZSTD_getErrorName(status)
-                ZSTD_freeDStream(zds);
+                # `zds` is freed in the finally block
                 raise RuntimeError('Zstd stream decompression error on ZSTD_initDStream: %s' % error)
-
-            input = ZSTD_inBuffer(source_ptr, source_size, 0)
-            output = ZSTD_outBuffer(dest_ptr, dest_size, 0)
 
             # Initialize to 1 to force a loop iteration
             status = 1
@@ -344,12 +369,19 @@ cdef stream_decompress(const Py_buffer* source_pb):
                     error = ZSTD_getErrorName(status)
                     raise RuntimeError('Zstd stream decompression error on ZSTD_decompressStream: %s' % error)
 
+                if output.pos == max_dest_size:
+                    with gil:
+                        limits._check_decompressed_size('Zstd', output.pos, limit)
+
                 # There is more to decompress, grow the buffer
                 if status > 0 and output.pos == output.size:
                     new_size = output.size + DEST_GROWTH_SIZE
 
                     if new_size < output.size or new_size < DEST_GROWTH_SIZE:
                         raise RuntimeError('Zstd stream decompression error: output buffer overflow')
+
+                    if new_size > max_dest_size:
+                        new_size = max_dest_size
 
                     new_dst = realloc(output.dst, new_size)
 
@@ -381,7 +413,8 @@ cdef unsigned long long findTotalContentSize(const char* source_ptr, size_t sour
     -------
     total_content_size: Sum of the content size of all frames within the source buffer
         If any of the frame sizes is unknown, return ZSTD_CONTENTSIZE_UNKNOWN.
-        If any of the frames causes ZSTD_getFrameContentSize to error, return ZSTD_CONTENTSIZE_ERROR.
+        If any of the frames causes ZSTD_getFrameContentSize to error, or declares a size that
+        a frame of its length cannot decode to, return ZSTD_CONTENTSIZE_ERROR.
     """
     cdef:
         unsigned long long frame_content_size = 0
@@ -404,6 +437,11 @@ cdef unsigned long long findTotalContentSize(const char* source_ptr, size_t sour
         if frame_content_size == ZSTD_CONTENTSIZE_UNKNOWN:
             return ZSTD_CONTENTSIZE_UNKNOWN
 
+        # A block has a header of 3 bytes and decodes to at most 128 KiB, so a frame cannot
+        # hold more than this. This also keeps the sum below from overflowing.
+        if frame_content_size > <unsigned long long>(frame_compressed_size // 3) * (128 * 1024):
+            return ZSTD_CONTENTSIZE_ERROR
+
         total_content_size += frame_content_size
         offset += frame_compressed_size
 
@@ -418,6 +456,12 @@ class Zstd(Codec):
         Compression level (-131072 to 22).
     checksum : bool
         Flag to enable checksums. The default is False.
+
+    Notes
+    -----
+    A small amount of compressed data can decode to a very large output. When reading data
+    from untrusted sources, set ``numcodecs.limits.MAX_DECOMPRESS_BYTES`` or the
+    ``NUMCODECS_MAX_DECOMPRESS_BYTES`` environment variable to limit it.
 
     See Also
     --------

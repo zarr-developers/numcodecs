@@ -1,6 +1,7 @@
 import array
 import json as _json
 import os
+import tracemalloc
 import warnings
 from glob import glob
 
@@ -282,3 +283,53 @@ def check_max_buffer_size(codec):
                     codec.decode(buf)
         finally:
             codec.max_buffer_size = old_max_buffer_size
+
+
+# Decoded JSON and MsgPack chunks that `encode` cannot have written: the elements, then the
+# dtype and the shape. Those that declare 5,000,000 elements would need 40 MB.
+corrupt_items = [
+    pytest.param([0, "|O", [5_000_000]], id="broadcast"),
+    pytest.param([[0], "|O", [1, 5_000_000]], id="broadcast inner dimension"),
+    pytest.param([[0] * 1000, *[[]] * 4999, "|O", [5000, 1000]], id="ragged"),
+    pytest.param([0, "|O", [1, 5_000_000]], id="not nested"),
+    pytest.param(["ab", "|O", [1, 2]], id="string as dimension"),
+    pytest.param(["|O", [5_000_000]], id="no elements"),
+    pytest.param(["|O", []], id="no element for 0-d"),
+    pytest.param([0, 1, "|O", []], id="two elements for 0-d"),
+    pytest.param([0, "|O", 5_000_000], id="int shape"),
+    pytest.param([0, "|O", None], id="null shape"),
+    pytest.param([0, "|O", [True]], id="bool dimension"),
+    pytest.param([0, "|O", [1.0]], id="float dimension"),
+    pytest.param([0, "|O", [-1]], id="negative dimension"),
+    pytest.param(["|O", [0, -1]], id="negative dimension after zero"),
+    pytest.param([0, "|u1", [2**32, 2**32]], id="size overflow"),
+    pytest.param(["|u1", [0, 2**62, 2**62]], id="empty size overflow"),
+    pytest.param([0, "(5000000,)f8", [1]], id="subarray dtype"),
+    pytest.param([[0, 0], "u1,u1", [1]], id="structured dtype"),
+    pytest.param([0, "|V1000000000", [1]], id="raw void dtype"),
+    pytest.param(["a", "T", [1]], id="string dtype"),
+    pytest.param([1.0, "g", [1]], id="long double"),
+    pytest.param([1.0, "G", [1]], id="complex long double"),
+    pytest.param(
+        [1, {"names": ["a"], "formats": ["|u1"], "offsets": [0], "itemsize": 4096}, [1]],
+        id="padded dtype",
+    ),
+    pytest.param([1, [["a", "|u1"]], [1]], id="list dtype"),
+    pytest.param([1, None, [1]], id="null dtype"),
+    pytest.param([1, "bad", [1]], id="unknown dtype"),
+    pytest.param([1, ",", [1]], id="dtype syntax error"),
+    pytest.param([[1]], id="no dtype"),
+    pytest.param([], id="empty"),
+    pytest.param({"a": 1}, id="not a list"),
+]
+
+
+def check_err_decode_corrupt_items(codec, buf, out):
+    tracemalloc.start()
+    try:
+        with pytest.raises(ValueError, match=r"corrupt buffer|too big|Maximum allowed"):
+            codec.decode(buf, out=out)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 5_000_000

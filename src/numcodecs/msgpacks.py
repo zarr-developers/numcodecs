@@ -3,6 +3,7 @@ import numpy as np
 
 from .abc import Codec
 from .compat import ensure_contiguous_ndarray
+from .json import _empty_for_items
 
 
 class MsgPack(Codec):
@@ -66,7 +67,7 @@ class MsgPack(Codec):
     def decode(self, buf, out=None):
         buf = ensure_contiguous_ndarray(buf)
         items = msgpack.unpackb(buf, raw=self.raw)
-        dec = np.empty(items[-1], dtype=items[-2])
+        dec = _empty_for_items(items, out=out)
         if not items[-1]:
             dec[()] = items[0]
         else:

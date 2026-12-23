@@ -4,6 +4,8 @@ import numpy as np
 import pytest
 
 try:
+    import msgpack
+
     from numcodecs.msgpacks import MsgPack
 except ImportError as e:  # pragma: no cover
     raise unittest.SkipTest("msgpack not available") from e
@@ -13,7 +15,9 @@ from tests.common import (
     check_backwards_compatibility,
     check_config,
     check_encode_decode_array,
+    check_err_decode_corrupt_items,
     check_repr,
+    corrupt_items,
     greetings,
 )
 
@@ -174,3 +178,56 @@ def test_bytes():
     assert not np.array_equal(unicode_arr, b)
     assert isinstance(b[0], bytes)
     assert b[0] == b'foo'
+
+
+nested_lists = np.empty(2, dtype=object)
+nested_lists[:] = [[1, 2], [3, 4]]
+
+
+@pytest.mark.parametrize(
+    'arr',
+    [
+        np.empty(0, dtype=object),
+        np.empty((3, 0), dtype='f8'),
+        np.empty((0, 3, 0), dtype='f8'),
+        np.empty(0, dtype=np.longdouble),
+        nested_lists,
+        np.arange(24, dtype='>i2').reshape(2, 3, 4),
+        np.array([['a'], ['b']], dtype='U1000'),
+        np.array([[b'abcd', b'ef'], [b'\x00', b'\xff' * 4]], dtype='V4'),
+        np.empty((2, 0), dtype='V4'),
+    ],
+)
+def test_encode_decode_edge_cases(arr):
+    codec = MsgPack()
+    dec = codec.decode(codec.encode(arr))
+    assert dec.shape == arr.shape
+    assert dec.dtype == arr.dtype
+    assert dec.tolist() == arr.tolist()
+
+
+@pytest.mark.parametrize('out', [None, np.empty(1, dtype=object)])
+@pytest.mark.parametrize('items', corrupt_items)
+def test_decode_corrupt_items(items, out):
+    check_err_decode_corrupt_items(MsgPack(), msgpack.packb(items), out)
+
+
+def test_decode_mismatched_out_shape():
+    buf = MsgPack().encode(np.arange(10, dtype='i4'))
+    out = np.empty(2, dtype='i4')
+    with pytest.raises(ValueError, match='shape does not match out'):
+        MsgPack().decode(buf, out=out)
+
+
+@pytest.mark.parametrize('item', [b'', b'abc', b'abcde', 'abcd'])
+@pytest.mark.parametrize('shape', [[2], [1, 2]])
+def test_decode_void_item_size(item, shape):
+    items = [b'abcd', item] if len(shape) == 1 else [[b'abcd', item]]
+    with pytest.raises(ValueError, match='elements do not match dtype'):
+        MsgPack().decode(msgpack.packb([*items, '|V4', shape]))
+
+
+def test_decode_void_large_item_size():
+    # a few bytes must not allocate the 1 GB that they declare
+    buf = msgpack.packb([b'a', '|V1000000000', [1]])
+    check_err_decode_corrupt_items(MsgPack(), buf, None)
