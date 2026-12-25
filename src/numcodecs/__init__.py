@@ -54,6 +54,7 @@ blosc._init()
 blosc.set_nthreads(min(8, ncores))
 atexit.register(blosc._destroy)
 
+from numcodecs import limits as limits
 from numcodecs import zstd as zstd
 from numcodecs.zstd import Zstd
 

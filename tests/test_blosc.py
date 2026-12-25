@@ -1,3 +1,4 @@
+import struct
 import threading
 import time
 from multiprocessing import Pool
@@ -5,6 +6,8 @@ from multiprocessing.pool import ThreadPool
 
 import numpy as np
 import pytest
+
+from numcodecs.errors import DecodeError
 
 try:
     from numcodecs.blosc import Blosc
@@ -296,6 +299,28 @@ def test_decompression_error_handling(codec):
         codec.decode(bytearray(0))
 
 
+def test_blosclz_match_length_overflow():
+    # GHSA-mh9h-v2h2-xr8x: a long run of 0xff length bytes used to wrap the match length in
+    # blosclz_decompress to a negative number, which moved the output pointer backwards. The
+    # literal run that follows was then written before the output buffer. Decode into the
+    # middle of a larger array so that such a write would land in memory this test owns.
+    back, block = 100_000, 4096
+    marker = b'MARKER-0123456789-MARKER-012345'
+    n, last = divmod(2**32 - back - 9, 255)
+    body = bytes([31]) + bytes(range(32)) + b'\xe0' + b'\xff' * n + bytes([last, 15])
+    body += bytes([len(marker) - 1]) + marker
+    data = struct.pack('<i', len(body)) + body
+    header = struct.pack('<BBBBiii', 2, 1, 0x10, 1, block, block, 20 + len(data))
+    chunk = header + struct.pack('<i', 20) + data
+
+    arena = np.zeros(4_000_000, dtype='u1')
+    mid = arena.size // 2
+    with pytest.raises(RuntimeError):
+        Blosc().decode(chunk, out=arena[mid : mid + block])
+    arena[mid : mid + block] = 0
+    assert not arena.any(), 'blosc wrote outside the output buffer'
+
+
 @pytest.mark.parametrize('codec', codecs)
 def test_max_buffer_size(codec):
     _skip_null(codec)
@@ -330,3 +355,245 @@ def test_config_no_typesize():
     codec = Blosc(shuffle=Blosc.SHUFFLE, typesize=5)
     config = codec.get_config()
     assert "typesize" not in config
+
+
+# A multi-block frame large enough that decoding half of it used to read past the
+# end of the input and crash the interpreter.
+_large_array = np.random.default_rng(0).random((1080, 1440)).astype('f4')
+
+
+@pytest.mark.parametrize('codec', [c for c in codecs if c is not None])
+def test_decode_ignores_trailing_bytes(codec):
+    enc = codec.encode(_large_array)
+    dec = codec.decode(enc + b'\x00' * 64)
+    np.testing.assert_array_equal(
+        np.frombuffer(dec, dtype=_large_array.dtype), _large_array.ravel()
+    )
+
+
+@pytest.mark.parametrize('length', [0, 1, 4, 15])
+def test_decode_err_shorter_than_header(length):
+    enc = Blosc(cname='lz4').encode(_large_array)
+    with pytest.raises(DecodeError, match='too small to contain a blosc header'):
+        Blosc().decode(enc[:length])
+
+
+@pytest.mark.parametrize('codec', [c for c in codecs if c is not None])
+@pytest.mark.parametrize('fraction', [0.001, 0.25, 0.5, 0.9, 0.999])
+def test_decode_err_truncated(codec, fraction):
+    enc = codec.encode(_large_array)
+    cut = max(int(len(enc) * fraction), 16)
+    with pytest.raises(DecodeError, match='compressed bytes, but the buffer holds'):
+        codec.decode(enc[:cut])
+
+
+def test_decode_err_header_nbytes_too_large():
+    enc = bytearray(Blosc(cname='lz4').encode(_large_array))
+    enc[4:8] = b'\xff\xff\xff\xff'
+    with pytest.raises(DecodeError, match='decompressed bytes, more than the maximum'):
+        Blosc().decode(enc)
+
+
+@pytest.mark.parametrize(
+    'reader', [blosc._cbuffer_sizes, blosc.cbuffer_complib, blosc._cbuffer_metainfo]
+)
+def test_header_reader_err_shorter_than_header(reader):
+    with pytest.raises(DecodeError, match='too small to contain a blosc header'):
+        reader(b'\x02\x01\x21\x04')
+
+
+def test_decode_error_is_value_error_and_runtime_error():
+    # Before DecodeError was added, decoding malformed input usually raised RuntimeError.
+    for exc in (ValueError, RuntimeError):
+        with pytest.raises(exc):
+            Blosc().decode(b'\x02\x01\x21\x04')
+
+
+@pytest.mark.parametrize('codec', [c for c in codecs if c is not None])
+def test_decode_empty(codec):
+    enc = codec.encode(np.zeros(0, dtype='f4'))
+    assert codec.decode(enc) == b''
+    out = np.zeros(0, dtype='f4')
+    assert codec.decode(enc, out=out) is out
+
+
+@pytest.mark.parametrize('cname', ['lz4', 'zstd', 'blosclz', 'zlib'])
+@pytest.mark.parametrize('shuffle', [Blosc.NOSHUFFLE, Blosc.SHUFFLE, Blosc.BITSHUFFLE])
+@pytest.mark.parametrize('typesize', [1, 8])
+@pytest.mark.parametrize('blocksize', [0, 256])
+@pytest.mark.parametrize('nbytes', [1, 127, 300, 4096, 300_001])
+def test_decode_small_frames(cname, shuffle, typesize, blocksize, nbytes):
+    # c-blosc stores inputs under 128 bytes uncompressed (memcpyed), and some larger
+    # ones too when compression does not pay off. The other sizes give single-block
+    # frames and multi-block frames with and without a partial last block, the
+    # layouts the block-size and block-offset checks in _check_frame see.
+    codec = Blosc(cname=cname, clevel=5, shuffle=shuffle, typesize=typesize, blocksize=blocksize)
+    data = np.random.default_rng(nbytes).integers(0, 4, nbytes, dtype='u1').tobytes()
+    assert codec.decode(codec.encode(data)) == data
+
+
+def _patched_header(enc, **fields):
+    """Return `enc` with header fields overwritten (offsets per the blosc format)."""
+    enc = bytearray(enc)
+    offsets = {
+        'version': (0, 1),
+        'flags': (2, 1),
+        'typesize': (3, 1),
+        'nbytes': (4, 4),
+        'blocksize': (8, 4),
+        'cbytes': (12, 4),
+    }
+    for name, value in fields.items():
+        start, size = offsets[name]
+        enc[start : start + size] = value.to_bytes(size, 'little')
+    return bytes(enc)
+
+
+# c-blosc's BLOSC_MAX_BLOCKSIZE: (INT_MAX - BLOSC_MAX_TYPESIZE * 4) // 3
+_MAX_BLOCKSIZE = (2**31 - 1 - 255 * 4) // 3
+
+
+@pytest.mark.parametrize(
+    ('nbytes', 'blocksize'),
+    [(1000, 0), (1000, 1001), (2**31 - 17, _MAX_BLOCKSIZE + 1)],
+)
+def test_decode_err_header_blocksize_invalid(nbytes, blocksize):
+    enc = _patched_header(
+        b'\x02\x01\x01\x04' + b'\x00' * 12, nbytes=nbytes, blocksize=blocksize, cbytes=16
+    )
+    with pytest.raises(DecodeError, match='not valid for'):
+        blosc.decompress(enc)
+
+
+def test_decode_err_header_bstarts_do_not_fit():
+    # a 16-byte input declaring ~2 GiB must be rejected before the output is allocated
+    nbytes = 2**31 - 17
+    enc = _patched_header(
+        b'\x02\x01\x01\x04' + b'\x00' * 12, nbytes=nbytes, blocksize=2**28, cbytes=16
+    )
+    with pytest.raises(DecodeError, match='cannot hold their offsets'):
+        blosc.decompress(enc)
+
+
+def test_decode_err_header_bstarts_partial_last_block():
+    # One full block and a 1-byte last block need two offsets, but there is room for one.
+    # c-blosc rejects this too, but only after the output is allocated, so match the
+    # message of the header check.
+    enc = _patched_header(b'\x02\x01\x01\x04' + b'\x00' * 16, nbytes=257, blocksize=256, cbytes=20)
+    with pytest.raises(DecodeError, match=r'declares 2 blocks, .* cannot hold their offsets'):
+        blosc.decompress(enc)
+
+
+def test_decode_err_header_memcpyed_size_mismatch():
+    enc = Blosc(cname='lz4', clevel=0).encode(_large_array)
+    assert blosc._cbuffer_metainfo(enc)[2]
+    nbytes = _large_array.nbytes // 2
+    with pytest.raises(DecodeError, match='uncompressed frame'):
+        Blosc().decode(_patched_header(enc, nbytes=nbytes, blocksize=nbytes))
+
+
+def test_decode_err_header_cbytes_less_than_header():
+    enc = Blosc(cname='lz4').encode(_large_array)
+    with pytest.raises(DecodeError, match='fewer than the 16-byte header'):
+        Blosc().decode(_patched_header(enc, cbytes=8))
+
+
+def test_decode_err_header_typesize_zero():
+    enc = _patched_header(Blosc(cname='lz4').encode(_large_array), typesize=0)
+    with pytest.raises(DecodeError, match='type size of 0'):
+        blosc.decompress(enc)
+
+
+@pytest.mark.parametrize('version', [0, 1, 3, 255])
+def test_decode_err_header_format_version(version):
+    enc = _patched_header(Blosc(cname='lz4').encode(_large_array), version=version)
+    with pytest.raises(DecodeError, match=f'format version {version}; expected 2'):
+        Blosc().decode(enc)
+
+
+def _split_frame(typesize, blocksize, nblocks, flags):
+    """Return a frame of `nblocks` blocks, each split into `typesize` streams that are
+    stored uncompressed and hold `blocksize // typesize` bytes."""
+    stream = blocksize // typesize
+    block = b''.join(
+        stream.to_bytes(4, 'little') + bytes([0x40 + i]) * stream for i in range(typesize)
+    )
+    first = 16 + 4 * nblocks
+    bstarts = b''.join((first + i * len(block)).to_bytes(4, 'little') for i in range(nblocks))
+    header = _patched_header(
+        b'\x02\x01' + b'\x00' * 14,
+        flags=flags,
+        typesize=typesize,
+        nbytes=blocksize * nblocks,
+        blocksize=blocksize,
+        cbytes=first + nblocks * len(block),
+    )
+    return header + bstarts + block * nblocks
+
+
+@pytest.mark.parametrize('flags', [0, 1, 4], ids=['noshuffle', 'shuffle', 'bitshuffle'])
+@pytest.mark.parametrize('nblocks', [1, 3])
+def test_decode_split_blocks(flags, nblocks):
+    # the frame layout the test below breaks, to show that the frame is otherwise valid
+    dec = Blosc().decode(
+        _split_frame(typesize=16, blocksize=16 * 128, nblocks=nblocks, flags=flags)
+    )
+    # the streams hold 0x40, 0x41, ..., which byte shuffling turns into items of
+    # 0x40 to 0x4f
+    if flags == 0:
+        assert dec == b''.join(bytes([0x40 + i]) * 128 for i in range(16)) * nblocks
+    elif flags == 1:
+        assert dec == bytes(range(0x40, 0x50)) * 128 * nblocks
+    else:
+        # Stream i holds the eight bit planes of byte i of every item, and each plane is
+        # filled with 0x40 + i. Bit n of that value therefore sets all eight bits, or none,
+        # of byte i in items n, n + 8, n + 16, ...
+        items = b''.join(
+            bytes(0xFF if (0x40 + i) >> n & 1 else 0 for i in range(16)) for n in range(8)
+        )
+        assert dec == items * 16 * nblocks
+
+
+@pytest.mark.parametrize('flags', [0, 1, 4], ids=['noshuffle', 'shuffle', 'bitshuffle'])
+@pytest.mark.parametrize('nblocks', [1, 3])
+@pytest.mark.parametrize('extra', [1, 15])
+def test_decode_err_split_blocks_not_multiple_of_typesize(flags, nblocks, extra):
+    # c-blosc before 1.21.7 decodes this frame without writing the last `extra` bytes
+    # of each block, so the caller would get uninitialized memory back as data
+    enc = _split_frame(typesize=16, blocksize=16 * 128 + extra, nblocks=nblocks, flags=flags)
+    out = np.zeros(len(enc), dtype='u1')
+    with pytest.raises(DecodeError, match='not a multiple of the type size'):
+        Blosc().decode(enc)
+    with pytest.raises(DecodeError, match='not a multiple of the type size'):
+        Blosc().decode(enc, out=out)
+
+
+@pytest.mark.parametrize(
+    ('typesize', 'blocksize', 'flags'),
+    [
+        (16, 16 * 127 + 15, 0),  # streams under 128 bytes are not split
+        (17, 17 * 128 + 16, 0),  # type sizes over 16 are not split
+        (16, 16 * 128 + 15, 0x10),  # the frame says its blocks are not split
+    ],
+)
+def test_decode_unsplit_blocks_not_multiple_of_typesize(typesize, blocksize, flags):
+    # one stream per block, stored uncompressed, so the block size need not be a
+    # multiple of the type size
+    data = bytes(range(256)) * 9
+    block = blocksize.to_bytes(4, 'little') + data[:blocksize]
+    header = _patched_header(
+        b'\x02\x01' + b'\x00' * 14,
+        flags=flags,
+        typesize=typesize,
+        nbytes=blocksize,
+        blocksize=blocksize,
+        cbytes=20 + len(block),
+    )
+    enc = header + (20).to_bytes(4, 'little') + block
+    assert Blosc().decode(enc) == data[:blocksize]
+
+
+@pytest.mark.parametrize('clibcode', [5, 6, 7])
+def test_cbuffer_complib_err_unknown_code(clibcode):
+    with pytest.raises(DecodeError, match='unknown compression library code'):
+        blosc.cbuffer_complib(_patched_header(b'\x02\x01' + b'\x00' * 14, flags=clibcode << 5))

@@ -27,9 +27,14 @@ class Shuffle(Codec):
             out = np.zeros(buf.nbytes, dtype='uint8')
         else:
             out = ensure_contiguous_ndarray(out)
+            if out.nbytes < buf.nbytes:
+                raise ValueError(
+                    f'destination buffer too small; expected at least {buf.nbytes}, '
+                    f'got {out.nbytes}'
+                )
 
         if self.elementsize <= 1:
-            out.view(buf.dtype)[: len(buf)] = buf[:]  # no shuffling needed
+            out.view('u1')[: buf.nbytes] = buf.view('u1')  # no shuffling needed
             return buf, out
 
         if buf.nbytes % self.elementsize != 0:

@@ -3,6 +3,7 @@ import numpy as np
 
 from .abc import Codec
 from .compat import ensure_contiguous_ndarray
+from .json import _empty_for_items
 
 
 class MsgPack(Codec):
@@ -66,7 +67,11 @@ class MsgPack(Codec):
     def decode(self, buf, out=None):
         buf = ensure_contiguous_ndarray(buf)
         items = msgpack.unpackb(buf, raw=self.raw)
-        dec = np.empty(items[-1], dtype=items[-2])
+        dec = _empty_for_items(items, out=out)
+        # `encode` only writes a 0-d shape for an object array that holds a list, and then it
+        # writes the elements of the list, so `items[0]` is not the element of the array
+        if dec.ndim == 0:
+            raise ValueError("corrupt buffer, 0-d arrays are not supported")
         dec[:] = items[:-2]
         if out is not None:
             np.copyto(out, dec)

@@ -1,10 +1,72 @@
+import itertools
 import json as _json
 import textwrap
 
 import numpy as np
 
 from .abc import Codec
-from .compat import ensure_text
+from .compat import ensure_scalar_dtype, ensure_text
+
+
+def _empty_for_items(items, out=None):
+    """Allocate the array for `items`, a decoded JSON or MsgPack chunk: the (nested)
+    elements, followed by the dtype string and the shape.
+
+    All of it is untrusted, so nothing is allocated unless every declared element is there.
+    """
+    if not isinstance(items, list) or len(items) < 2:
+        raise ValueError("corrupt buffer, dtype or shape missing")
+    *data, dtype, shape = items
+
+    # `encode` writes `dtype.str`, which MsgPack(raw=True) unpacks as bytes. Anything else
+    # could describe padding, which would expose uninitialized memory, or fields outside the
+    # item. A string can also hold fields or a subarray, e.g. "(1000,)f8".
+    if not isinstance(dtype, (str, bytes)):
+        raise ValueError("corrupt buffer, unexpected dtype")  # noqa: TRY004
+    try:
+        dtype = np.dtype(dtype)
+        # The same rule as for the data types in a codec configuration, except that long
+        # doubles are dealt with below. N.B., a data type that numpy cannot parse raises
+        # TypeError, SyntaxError or ValueError.
+        if dtype.char not in "gG":
+            dtype = ensure_scalar_dtype(dtype)
+    except (TypeError, SyntaxError, ValueError) as e:
+        raise ValueError("corrupt buffer, unexpected dtype") from e
+
+    # N.B., bool is a subclass of int
+    if not isinstance(shape, list) or any(type(n) is not int or n < 0 for n in shape):
+        raise ValueError("corrupt buffer, invalid shape")
+
+    # long doubles can have padding too, and `encode` only supports empty arrays of them
+    if dtype.char in "gG" and 0 not in shape:
+        raise ValueError("corrupt buffer, unexpected dtype")
+
+    # Elements of object arrays can be lists, so only look as deep as the shape goes.
+    # `encode` writes a 0-d array as one element.
+    level = [data]
+    for i, n in enumerate(shape or [1]):
+        if i > 0:
+            level = list(itertools.chain.from_iterable(level))
+        if any(not isinstance(x, list) or len(x) != n for x in level):
+            raise ValueError("corrupt buffer, elements do not match shape")
+
+    # `encode` writes raw void elements in full, so a larger item size than that is corrupt
+    if dtype.kind == "V" and any(
+        not isinstance(x, bytes) or len(x) != dtype.itemsize
+        for x in itertools.chain.from_iterable(level)
+    ):
+        raise ValueError("corrupt buffer, elements do not match dtype")
+
+    # If the caller provided an output array, verify shape compatibility before allocating.
+    if isinstance(out, np.ndarray):
+        try:
+            broadcast_shape = np.broadcast_shapes(tuple(shape), out.shape)
+        except ValueError as e:
+            raise ValueError("corrupt buffer, shape does not match out") from e
+        if broadcast_shape != out.shape:
+            raise ValueError("corrupt buffer, shape does not match out")
+
+    return np.empty(shape, dtype=dtype)
 
 
 class JSON(Codec):
@@ -77,7 +139,7 @@ class JSON(Codec):
 
     def decode(self, buf, out=None):
         items = self._decoder.decode(ensure_text(buf, self._text_encoding))
-        dec = np.empty(items[-1], dtype=items[-2])
+        dec = _empty_for_items(items, out=out)
         if not items[-1]:
             dec[...] = items[0]
         else:
