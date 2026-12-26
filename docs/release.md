@@ -4,11 +4,16 @@
 # Unindent the section between releases in order
 # to document your changes. On releases it will be
 # re-indented so that it does not show up in the notes.
+-->
 
 (unreleased)=
 
 ## Unreleased
--->
+
+### Documentation
+
+* Document how NaNs in floating-point Delta chunks affect subsequent decoded values.
+  {issue}`765`
 
 (release_0.18.0)=
 
