@@ -10,6 +10,15 @@
 ## Unreleased
 -->
 
+(unreleased)=
+
+## Unreleased
+
+### Fixes
+
+* `Fletcher32` now encodes and decodes empty buffers instead of raising `IndexError`.
+  By {user}`Raphael Fakhri <RaphaelFakhri>`, {issue}`888`
+
 (release_0.18.0)=
 
 ## 0.18.0
