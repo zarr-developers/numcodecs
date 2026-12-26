@@ -24,7 +24,7 @@ from ._utils cimport store_le32, load_le32
 import numpy as np
 
 from .abc import Codec
-from .compat import ensure_contiguous_ndarray
+from .compat import astype_checked, check_dtype_conversion, ensure_contiguous_ndarray, ensure_scalar_dtype
 
 
 # Define header size used to store number of items that follow.
@@ -154,6 +154,11 @@ class VLenUTF8(Codec):
         # load number of items
         n_items = load_le32(<uint8_t*>data)
 
+        # each item needs at least a header - N.B., a uint32 can be negative as
+        # Py_ssize_t on 32-bit platforms
+        if n_items < 0 or n_items > (buf_pb.len - HEADER_LENGTH) // HEADER_LENGTH:
+            raise ValueError('corrupt buffer, data seem truncated')
+
         # setup output
         if out is not None:
             out = check_out_param(out, n_items)
@@ -165,11 +170,11 @@ class VLenUTF8(Codec):
         # https://github.com/cython/cython/issues/1608
         data += HEADER_LENGTH
         for i in range(n_items):
-            if data + HEADER_LENGTH > data_end:
+            if data_end - data < HEADER_LENGTH:
                 raise ValueError('corrupt buffer, data seem truncated')
             L = load_le32(<uint8_t*>data)
             data += HEADER_LENGTH
-            if data + L > data_end:
+            if L < 0 or L > data_end - data:
                 raise ValueError('corrupt buffer, data seem truncated')
             out[i] = PyUnicode_FromStringAndSize(data, L)
             data += L
@@ -283,6 +288,11 @@ class VLenBytes(Codec):
         # load number of items
         n_items = load_le32(<uint8_t*>data)
 
+        # each item needs at least a header - N.B., a uint32 can be negative as
+        # Py_ssize_t on 32-bit platforms
+        if n_items < 0 or n_items > (buf_pb.len - HEADER_LENGTH) // HEADER_LENGTH:
+            raise ValueError('corrupt buffer, data seem truncated')
+
         # setup output
         if out is not None:
             out = check_out_param(out, n_items)
@@ -294,11 +304,11 @@ class VLenBytes(Codec):
         # https://github.com/cython/cython/issues/1608
         data += HEADER_LENGTH
         for i in range(n_items):
-            if data + HEADER_LENGTH > data_end:
+            if data_end - data < HEADER_LENGTH:
                 raise ValueError('corrupt buffer, data seem truncated')
             L = load_le32(<uint8_t*>data)
             data += HEADER_LENGTH
-            if data + L > data_end:
+            if L < 0 or L > data_end - data:
                 raise ValueError('corrupt buffer, data seem truncated')
             out[i] = PyBytes_FromStringAndSize(data, L)
             data += L
@@ -335,7 +345,7 @@ class VLenArray(Codec):
     codec_id = 'vlen-array'
 
     def __init__(self, dtype):
-        self.dtype = np.dtype(dtype)
+        self.dtype = ensure_scalar_dtype(dtype)
 
     def get_config(self):
         config = dict()
@@ -375,6 +385,20 @@ class VLenArray(Codec):
         data_length = HEADER_LENGTH
         for i in range(n_items):
             o = values[i]
+            # the data type of the item is only known here
+            if o is not None and self.dtype.kind in 'SU':
+                a = np.asarray(o)
+                check_dtype_conversion(a.dtype, self.dtype)
+                # A list can hide timedelta arrays behind another data type, such as object,
+                # so convert the array instead. Numbers and text can't hide them, and `o` can
+                # give different text, e.g. '2' instead of '2.0' for the 2 in [1.5, 2].
+                if a.dtype.kind not in 'biufcSU':
+                    o = a
+            elif o is not None and self.dtype.kind == 'M':
+                a = np.asarray(o)
+                # numpy may not be able to convert bytes strings to datetimes safely
+                if a.dtype.kind == 'S':
+                    o = astype_checked(a, self.dtype)
             # replace missing value and coerce to typed data
             value_mv = ensure_contiguous_memoryview(
                 np.array([], dtype=self.dtype) if o is None
@@ -439,6 +463,11 @@ class VLenArray(Codec):
         # load number of items
         n_items = load_le32(<uint8_t*>data)
 
+        # each item needs at least a header - N.B., a uint32 can be negative as
+        # Py_ssize_t on 32-bit platforms
+        if n_items < 0 or n_items > (buf_pb.len - HEADER_LENGTH) // HEADER_LENGTH:
+            raise ValueError('corrupt buffer, data seem truncated')
+
         # setup output
         if out is not None:
             out = check_out_param(out, n_items)
@@ -450,11 +479,11 @@ class VLenArray(Codec):
         # https://github.com/cython/cython/issues/1608
         data += HEADER_LENGTH
         for i in range(n_items):
-            if data + HEADER_LENGTH > data_end:
+            if data_end - data < HEADER_LENGTH:
                 raise ValueError('corrupt buffer, data seem truncated')
             L = load_le32(<uint8_t*>data)
             data += HEADER_LENGTH
-            if data + L > data_end:
+            if L < 0 or L > data_end - data:
                 raise ValueError('corrupt buffer, data seem truncated')
 
             # Create & fill array value
