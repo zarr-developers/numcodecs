@@ -82,6 +82,11 @@
   release; its users should upgrade to numcodecs 0.15.3 once it is released.
   See [GHSA-gj8p-prv4-94gp](https://github.com/zarr-developers/numcodecs/security/advisories/GHSA-gj8p-prv4-94gp).
 
+### Documentation
+
+* Add the Base64 codec to the filter API reference, with an encoding and decoding example.
+  By {user}`Wentao Tong <tongwentao>`, {issue}`587`
+
 ### Deprecations
 
 * The `Pickle` codec is deprecated and will be removed in numcodecs 0.19.0. Constructing
