@@ -56,7 +56,7 @@ class MsgPack(Codec):
             buf = np.asarray(buf)
         except ValueError:
             buf = np.asarray(buf, dtype=object)
-        items = buf.tolist()
+        items = np.atleast_1d(buf).tolist()
         items.extend((buf.dtype.str, buf.shape))
         return msgpack.packb(
             items,
@@ -68,11 +68,10 @@ class MsgPack(Codec):
         buf = ensure_contiguous_ndarray(buf)
         items = msgpack.unpackb(buf, raw=self.raw)
         dec = _empty_for_items(items, out=out)
-        # `encode` only writes a 0-d shape for an object array that holds a list, and then it
-        # writes the elements of the list, so `items[0]` is not the element of the array
-        if dec.ndim == 0:
-            raise ValueError("corrupt buffer, 0-d arrays are not supported")
-        dec[:] = items[:-2]
+        if not items[-1]:
+            dec[()] = items[0]
+        else:
+            dec[:] = items[:-2]
         if out is not None:
             np.copyto(out, dec)
             return out

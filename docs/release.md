@@ -10,6 +10,15 @@
 ## Unreleased
 -->
 
+(unreleased)=
+
+## Unreleased
+
+### Fixes
+
+* `MsgPack` now supports encoding and decoding zero-dimensional arrays (matching `JSON`)
+  without mutating list values stored in zero-dimensional object arrays. {issue}`898`
+
 (release_0.18.0)=
 
 ## 0.18.0
