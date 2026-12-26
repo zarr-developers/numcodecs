@@ -597,3 +597,15 @@ def test_decode_unsplit_blocks_not_multiple_of_typesize(typesize, blocksize, fla
 def test_cbuffer_complib_err_unknown_code(clibcode):
     with pytest.raises(DecodeError, match='unknown compression library code'):
         blosc.cbuffer_complib(_patched_header(b'\x02\x01' + b'\x00' * 14, flags=clibcode << 5))
+
+
+@pytest.mark.parametrize('shuffle', [Blosc.SHUFFLE, Blosc.BITSHUFFLE])
+@pytest.mark.parametrize('blocksize', [0, 2**8, 4097])
+@pytest.mark.parametrize('nbytes', [1, 31, 33, 127, 1000, 65537])
+@pytest.mark.parametrize('typesize', [1, 2, 3, 4, 7, 8, 12, 16, 17, 32])
+def test_shuffle_roundtrip_typesizes(typesize, nbytes, blocksize, shuffle):
+    # Exercises the SIMD (un)shuffle kernels, including the scalar tail used when a
+    # block is not a multiple of the vector width or the typesize.
+    src = np.random.default_rng(0).integers(0, 64, nbytes, dtype='u1').tobytes()
+    codec = Blosc(cname='lz4', clevel=5, shuffle=shuffle, blocksize=blocksize, typesize=typesize)
+    assert bytes(codec.decode(codec.encode(src))) == src

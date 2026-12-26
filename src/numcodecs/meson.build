@@ -7,215 +7,106 @@ if host_machine.system() != 'windows'
   link_args += ['-pthread']
 endif
 
-# --- SIMD detection ---
-# Detected via compiler capability, NOT runtime CPU flags.
-# Correct for cross-compilation: checks what the *target* supports.
-have_sse2 = false
-have_avx2 = false
+# --- C library dependencies ---
+# Each codec library is either found on the system (-Dsystem_<lib>=enabled/auto)
+# or built as a static subproject from subprojects/<lib>.wrap. Once a subproject
+# has been configured, every later dependency('<name>') lookup -- including those
+# inside the c-blosc subproject -- resolves to it, so numcodecs.zstd and blosc
+# always link the same zstd.
+subproject_opts = ['default_library=static', 'warning_level=0']
 
-if host_machine.cpu_family() == 'x86_64'
-  # Honor legacy environment variables for backwards compatibility with
-  # existing build scripts and packaging recipes.
-  disable_sse2_env = run_command(
-    py, '-c', 'import os; print(os.environ.get("DISABLE_NUMCODECS_SSE2", ""))',
-    check: true,
-  ).stdout().strip() != ''
-  disable_avx2_env = run_command(
-    py, '-c', 'import os; print(os.environ.get("DISABLE_NUMCODECS_AVX2", ""))',
-    check: true,
-  ).stdout().strip() != ''
-
-  if get_option('sse2').disabled() or disable_sse2_env
-    have_sse2 = false
-  else
-    have_sse2 = cc.has_argument('-msse2')
-  endif
-
-  if get_option('avx2').disabled() or disable_avx2_env
-    have_avx2 = false
-  else
-    have_avx2 = cc.has_argument('-mavx2')
-  endif
-endif
-
-# --- Vendored zstd ---
-zstd_dep = dependency('libzstd', required: get_option('system_zstd'))
-
+zstd_dep = dependency('libzstd', required: get_option('system_zstd'), allow_fallback: false)
 if not zstd_dep.found()
-  zstd_sources = files(
-    # common/
-    '../../third_party/zstd-1.6.0/common/debug.c',
-    '../../third_party/zstd-1.6.0/common/entropy_common.c',
-    '../../third_party/zstd-1.6.0/common/error_private.c',
-    '../../third_party/zstd-1.6.0/common/fse_decompress.c',
-    '../../third_party/zstd-1.6.0/common/pool.c',
-    '../../third_party/zstd-1.6.0/common/threading.c',
-    '../../third_party/zstd-1.6.0/common/xxhash.c',
-    '../../third_party/zstd-1.6.0/common/zstd_common.c',
-    # compress/
-    '../../third_party/zstd-1.6.0/compress/fse_compress.c',
-    '../../third_party/zstd-1.6.0/compress/hist.c',
-    '../../third_party/zstd-1.6.0/compress/huf_compress.c',
-    '../../third_party/zstd-1.6.0/compress/zstd_compress.c',
-    '../../third_party/zstd-1.6.0/compress/zstd_compress_literals.c',
-    '../../third_party/zstd-1.6.0/compress/zstd_compress_sequences.c',
-    '../../third_party/zstd-1.6.0/compress/zstd_compress_superblock.c',
-    '../../third_party/zstd-1.6.0/compress/zstd_double_fast.c',
-    '../../third_party/zstd-1.6.0/compress/zstd_fast.c',
-    '../../third_party/zstd-1.6.0/compress/zstd_lazy.c',
-    '../../third_party/zstd-1.6.0/compress/zstd_ldm.c',
-    '../../third_party/zstd-1.6.0/compress/zstd_opt.c',
-    '../../third_party/zstd-1.6.0/compress/zstd_preSplit.c',
-    '../../third_party/zstd-1.6.0/compress/zstdmt_compress.c',
-    # decompress/
-    '../../third_party/zstd-1.6.0/decompress/huf_decompress.c',
-    '../../third_party/zstd-1.6.0/decompress/zstd_ddict.c',
-    '../../third_party/zstd-1.6.0/decompress/zstd_decompress.c',
-    '../../third_party/zstd-1.6.0/decompress/zstd_decompress_block.c',
-    # dictBuilder/
-    '../../third_party/zstd-1.6.0/dictBuilder/cover.c',
-    '../../third_party/zstd-1.6.0/dictBuilder/divsufsort.c',
-    '../../third_party/zstd-1.6.0/dictBuilder/fastcover.c',
-    '../../third_party/zstd-1.6.0/dictBuilder/zdict.c',
-  )
-
-  # Assembly files — meson handles .S natively
-  if host_machine.cpu_family() == 'x86_64'
-    zstd_sources += files(
-      '../../third_party/zstd-1.6.0/decompress/huf_decompress_amd64.S',
-    )
-  endif
-
-  zstd_inc = include_directories(
-    '../../third_party/zstd-1.6.0',
-    '../../third_party/zstd-1.6.0/common',
-    '../../third_party/zstd-1.6.0/compress',
-    '../../third_party/zstd-1.6.0/decompress',
-    '../../third_party/zstd-1.6.0/dictBuilder',
-  )
-
-  zstd_lib = static_library('zstd_vendored', zstd_sources,
-    include_directories: zstd_inc,
-    c_args: c_args,
-  )
-  zstd_dep = declare_dependency(
-    link_with: zstd_lib,
-    include_directories: zstd_inc,
-  )
+  subproject('zstd', default_options: subproject_opts + [
+    'bin_programs=false', 'multi_thread=disabled', 'legacy_level=0',
+    'zlib=disabled', 'lzma=disabled', 'lz4=disabled',
+  ])
+  zstd_dep = dependency('libzstd')
 endif
 
-# --- Vendored lz4 ---
-lz4_dep = dependency('liblz4', required: get_option('system_lz4'))
-
+lz4_dep = dependency('liblz4', required: get_option('system_lz4'), allow_fallback: false)
 if not lz4_dep.found()
-  lz4_sources = files(
-    '../../c-blosc/internal-complibs/lz4-1.10.0/lz4.c',
-    '../../c-blosc/internal-complibs/lz4-1.10.0/lz4hc.c',
-  )
-  lz4_inc = include_directories('../../c-blosc/internal-complibs/lz4-1.10.0')
-
-  lz4_lib = static_library('lz4_vendored', lz4_sources,
-    include_directories: lz4_inc,
-    c_args: c_args,
-  )
-  lz4_dep = declare_dependency(
-    link_with: lz4_lib,
-    include_directories: lz4_inc,
-  )
+  subproject('lz4', default_options: subproject_opts + ['ossfuzz=false', 'programs=false'])
+  lz4_dep = dependency('liblz4')
 endif
 
-# --- Vendored blosc ---
-blosc_dep = dependency('blosc', required: get_option('system_blosc'))
-
+blosc_dep = dependency('blosc', required: get_option('system_blosc'), allow_fallback: false)
 if blosc_dep.found()
-  # The fixes in third_party/c-blosc-patched are not in a c-blosc release yet.
+  # The fixes in subprojects/packagefiles/c-blosc are not in a c-blosc release yet.
   warning('Building against the system c-blosc ' + blosc_dep.version()
     + '. numcodecs bundles a blosclz decoder with fixes for a heap out-of-bounds write'
     + ' (GHSA-mh9h-v2h2-xr8x) that no c-blosc release contains yet, so this build is'
     + ' vulnerable unless the system library carries them.'
-    + ' See third_party/c-blosc-patched/VENDORED.txt.')
-endif
-
-if not blosc_dep.found()
-  # --- Vendored zlib ---
-  zlib_dep = dependency('zlib', required: get_option('system_zlib'))
-
+    + ' See subprojects/packagefiles/c-blosc/VENDORED.txt.')
+else
+  # zlib is only needed by blosc; it is not built when using a system blosc.
+  zlib_dep = dependency('zlib', required: get_option('system_zlib'), allow_fallback: false)
   if not zlib_dep.found()
-    zlib_sources = files(
-      '../../c-blosc/internal-complibs/zlib-1.3.1/adler32.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/compress.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/crc32.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/deflate.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/gzclose.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/gzlib.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/gzread.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/gzwrite.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/infback.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/inffast.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/inflate.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/inftrees.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/trees.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/uncompr.c',
-      '../../c-blosc/internal-complibs/zlib-1.3.1/zutil.c',
-    )
-    zlib_inc = include_directories('../../c-blosc/internal-complibs/zlib-1.3.1')
-
-    zlib_lib = static_library('zlib_vendored', zlib_sources,
-      include_directories: zlib_inc,
-      c_args: c_args,
-    )
-    zlib_dep = declare_dependency(
-      link_with: zlib_lib,
-      include_directories: zlib_inc,
-    )
+    subproject('zlib', default_options: subproject_opts)
   endif
 
-  blosc_sources = files(
-    '../../c-blosc/blosc/blosc.c',
-    # blosclz.c carries security fixes that are not yet in a c-blosc release.
-    # See third_party/c-blosc-patched/VENDORED.txt.
-    '../../third_party/c-blosc-patched/blosclz.c',
-    '../../c-blosc/blosc/fastcopy.c',
-    '../../c-blosc/blosc/shuffle.c',
-    '../../c-blosc/blosc/shuffle-generic.c',
-    '../../c-blosc/blosc/bitshuffle-generic.c',
-  )
+  # Honor legacy environment variables for backwards compatibility with
+  # existing build scripts and packaging recipes.
+  env_disabled = {}
+  foreach simd : ['sse2', 'avx2']
+    env_disabled += {simd: run_command(
+      py, '-c',
+      'import os; print(os.environ.get("DISABLE_NUMCODECS_@0@", ""))'.format(simd.to_upper()),
+      check: true,
+    ).stdout().strip() != ''}
+  endforeach
 
-  blosc_c_args = c_args + ['-DHAVE_LZ4', '-DHAVE_ZLIB', '-DHAVE_ZSTD']
-
-  if have_sse2
-    blosc_sources += files(
-      '../../c-blosc/blosc/shuffle-sse2.c',
-      '../../c-blosc/blosc/bitshuffle-sse2.c',
-    )
-    blosc_c_args += ['-DSHUFFLE_SSE2_ENABLED', '-msse2']
-    if host_machine.system() == 'windows'
-      blosc_c_args += ['-D__SSE2__']
+  simd_opts = []
+  foreach simd : ['sse2', 'avx2', 'neon']
+    f = get_option(simd)
+    if f.disabled() or env_disabled.get(simd, false)
+      state = 'disabled'
+    elif f.enabled()
+      state = 'enabled'
+    else
+      state = 'auto'
     endif
-  endif
+    simd_opts += '@0@=@1@'.format(simd, state)
+  endforeach
 
-  if have_avx2
-    blosc_sources += files(
-      '../../c-blosc/blosc/shuffle-avx2.c',
-      '../../c-blosc/blosc/bitshuffle-avx2.c',
-    )
-    blosc_c_args += ['-DSHUFFLE_AVX2_ENABLED', '-mavx2']
-    if host_machine.system() == 'windows'
-      blosc_c_args += ['-D__AVX2__']
+  subproject('c-blosc', default_options: subproject_opts + simd_opts)
+  blosc_dep = dependency('blosc')
+
+  # meson copies subprojects/packagefiles/c-blosc over the c-blosc sources only
+  # when it extracts them, so a tree extracted before the overlay last changed
+  # would build without that change (such as the blosclz.c security fix) and
+  # ship it in an sdist. Refuse to build from a stale copy. fs.read, unlike
+  # fs.hash, makes meson reconfigure when one of the files changes.
+  fs = import('fs')
+  subprojects_dir = meson.project_source_root() / 'subprojects'
+  overlay_dir = subprojects_dir / 'packagefiles' / 'c-blosc'
+  blosc_dir = ''
+  foreach line : fs.read(subprojects_dir / 'c-blosc.wrap').split('\n')
+    if line.startswith('directory = ')
+      blosc_dir = subprojects_dir / line.substring(12).strip()
     endif
+  endforeach
+  if blosc_dir == '' or not fs.is_dir(blosc_dir)
+    error('could not find the c-blosc source directory named in subprojects/c-blosc.wrap')
   endif
-
-  blosc_inc = include_directories('../../c-blosc/blosc')
-
-  blosc_lib = static_library('blosc_vendored', blosc_sources,
-    include_directories: blosc_inc,
-    dependencies: [lz4_dep, zlib_dep, zstd_dep],
-    c_args: blosc_c_args,
-  )
-  blosc_dep = declare_dependency(
-    link_with: blosc_lib,
-    include_directories: blosc_inc,
-  )
+  # Skip dotfiles (.DS_Store, editor swap files) and patch/editor backups, which
+  # are not part of the overlay.
+  overlay_files = run_command(py, '-c',
+    'import pathlib, sys; d = pathlib.Path(sys.argv[1]); '
+    + 'print("\\n".join(sorted(p.relative_to(d).as_posix() for p in d.rglob("*") '
+    + 'if p.is_file() and not any(part.startswith(".") for part in p.relative_to(d).parts) '
+    + 'and not p.name.endswith(("~", ".orig", ".rej")))))',
+    overlay_dir, check: true).stdout().strip().split('\n')
+  foreach f : overlay_files
+    f = f.strip()
+    overlay = overlay_dir / f
+    extracted = blosc_dir / f
+    if not fs.is_file(extracted) or fs.read(overlay) != fs.read(extracted)
+      error(f'@extracted@ differs from @overlay@. The c-blosc sources were '
+        + f'extracted before the overlay changed, or the overlay has uncommitted '
+        + f'changes; delete @blosc_dir@ and build again.')
+    endif
+  endforeach
 endif
 
 # --- Cython extension modules ---
