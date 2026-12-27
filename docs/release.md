@@ -5,10 +5,17 @@
 # to document your changes. On releases it will be
 # re-indented so that it does not show up in the notes.
 
+-->
+
 (unreleased)=
 
 ## Unreleased
--->
+
+### Fixes
+
+* Fix decoding LZMA container streams encoded with custom filters, while retaining
+  explicit filters for raw streams.
+  By {user}`Oikantik Basu <Golden007-prog>`, {issue}`188`
 
 (release_0.18.0)=
 
