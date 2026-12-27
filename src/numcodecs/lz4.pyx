@@ -6,7 +6,7 @@
 # cython: freethreading_compatible=True
 
 
-from libc.stdint cimport uint8_t, uint32_t
+from libc.stdint cimport int64_t, uint8_t, uint32_t
 
 from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_FromStringAndSize
 from cpython.memoryview cimport PyMemoryView_GET_BUFFER
@@ -14,6 +14,7 @@ from cpython.memoryview cimport PyMemoryView_GET_BUFFER
 from .compat_ext cimport PyBytes_RESIZE, ensure_contiguous_memoryview
 from ._utils cimport store_le32, load_le32
 
+from . import limits
 from .compat import ensure_contiguous_ndarray
 from .abc import Codec
 
@@ -130,6 +131,11 @@ def decompress(source, dest=None):
     dest : bytes
         Object containing decompressed data.
 
+    Notes
+    -----
+    If `dest` is not provided, the size of the output is limited by
+    ``numcodecs.limits.MAX_DECOMPRESS_BYTES``, which is not set by default.
+
     """
     cdef:
         memoryview source_mv
@@ -160,8 +166,15 @@ def decompress(source, dest=None):
         source_start = source_ptr + sizeof(uint32_t)
         source_size -= sizeof(uint32_t)
 
+        # Each byte of an LZ4 block adds at most 255 bytes to the output: a literal adds 1, a
+        # token at most 19 (the shortest match is 4, plus 15), and a length extension byte at
+        # most 255. A larger size cannot be true, so don't allocate it.
+        if dest_size > <int64_t>source_size * 255:
+            raise RuntimeError('LZ4 decompression error: invalid input data')
+
         # setup destination buffer
         if dest is None:
+            limits._check_decompressed_size('LZ4', dest_size, limits.MAX_DECOMPRESS_BYTES)
             # allocate memory
             dest_1d = dest = PyBytes_FromStringAndSize(NULL, dest_size)
         else:
@@ -203,6 +216,12 @@ class LZ4(Codec):
     acceleration : int
         Acceleration level. The larger the acceleration value, the faster the algorithm, but also
         the lesser the compression.
+
+    Notes
+    -----
+    A small amount of compressed data can decode to a very large output. When reading data
+    from untrusted sources, set ``numcodecs.limits.MAX_DECOMPRESS_BYTES`` or the
+    ``NUMCODECS_MAX_DECOMPRESS_BYTES`` environment variable to limit it.
 
     See Also
     --------

@@ -5,6 +5,8 @@ import numpy as np
 import pytest
 
 try:
+    from numcodecs._shuffle import _doShuffle, _doUnshuffle
+
     from numcodecs.shuffle import Shuffle
 except ImportError:  # pragma: no cover
     pytest.skip("numcodecs.shuffle not available", allow_module_level=True)
@@ -164,3 +166,43 @@ def test_incompatible_elementsize():
     codec = Shuffle(elementsize=4)
     with pytest.raises(ValueError):
         codec.encode(arr)
+
+
+@pytest.mark.parametrize('elementsize', [0, 1, 4, 8])
+@pytest.mark.parametrize('extra', [0, 5, 16])
+def test_out(elementsize, extra):
+    # `out` may be larger than the data, by any number of bytes; only the leading
+    # bytes are written.
+    codec = Shuffle(elementsize=elementsize)
+    arr = np.arange(64, dtype='u8')
+    enc_out = np.full(arr.nbytes + extra, 0xAB, dtype='u1')
+    enc = codec.encode(arr, out=enc_out)
+    assert np.shares_memory(enc, enc_out)
+    assert np.all(enc_out[arr.nbytes :] == 0xAB)
+    dec_out = np.full(arr.nbytes + extra, 0xCD, dtype='u1')
+    dec = codec.decode(enc_out[: arr.nbytes], out=dec_out)
+    assert np.shares_memory(dec, dec_out)
+    np.testing.assert_array_equal(dec_out[: arr.nbytes].view('u8'), arr)
+    assert np.all(dec_out[arr.nbytes :] == 0xCD)
+
+
+@pytest.mark.parametrize('elementsize', [0, 1, 4, 8])
+def test_encode_err_out_too_small(elementsize):
+    arr = np.arange(64, dtype='u8')
+    out = np.zeros(arr.nbytes - 1, dtype='u1')
+    with pytest.raises(ValueError, match='destination buffer too small'):
+        Shuffle(elementsize=elementsize).encode(arr, out=out)
+
+
+@pytest.mark.parametrize('elementsize', [0, 1, 4, 8])
+def test_decode_err_out_too_small(elementsize):
+    buf = np.zeros(512, dtype='u1')
+    out = np.zeros(511, dtype='u1')
+    with pytest.raises(ValueError, match='destination buffer too small'):
+        Shuffle(elementsize=elementsize).decode(buf, out=out)
+
+
+@pytest.mark.parametrize('kernel', [_doShuffle, _doUnshuffle])
+def test_kernel_err_out_too_small(kernel):
+    with pytest.raises(ValueError, match='destination buffer too small'):
+        kernel(np.zeros(512, dtype='u1'), np.zeros(511, dtype='u1'), 4)

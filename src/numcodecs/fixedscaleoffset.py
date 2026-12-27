@@ -1,7 +1,7 @@
 import numpy as np
 
 from .abc import Codec
-from .compat import ensure_ndarray, ndarray_copy
+from .compat import check_dtype_conversion, ensure_ndarray, ensure_scalar_dtype, ndarray_copy
 
 
 class FixedScaleOffset(Codec):
@@ -72,13 +72,14 @@ class FixedScaleOffset(Codec):
     def __init__(self, offset, scale, dtype, astype=None):
         self.offset = offset
         self.scale = scale
-        self.dtype = np.dtype(dtype)
+        self.dtype = ensure_scalar_dtype(dtype)
         if astype is None:
             self.astype = self.dtype
         else:
-            self.astype = np.dtype(astype)
+            self.astype = ensure_scalar_dtype(astype)
         if self.dtype == np.dtype(object) or self.astype == np.dtype(object):
             raise ValueError('object arrays are not supported')
+        check_dtype_conversion(self.astype, self.dtype)
 
     def encode(self, buf):
         # normalise input

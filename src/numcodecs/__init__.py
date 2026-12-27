@@ -1,4 +1,3 @@
-# ruff: noqa: E402
 """Numcodecs is a Python package providing buffer compression and
 transformation codecs for use in data storage and communication
 applications. These include:
@@ -55,6 +54,7 @@ blosc._init()
 blosc.set_nthreads(min(8, ncores))
 atexit.register(blosc._destroy)
 
+from numcodecs import limits as limits
 from numcodecs import zstd as zstd
 from numcodecs.zstd import Zstd
 

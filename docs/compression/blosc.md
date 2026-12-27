@@ -14,7 +14,6 @@
     .. automethod:: decode
     .. automethod:: get_config
     .. automethod:: from_config
-    .. automethod:: decode_partial
 ```
 
 ## Helper functions

@@ -3,7 +3,7 @@ import math
 import numpy as np
 
 from .abc import Codec
-from .compat import ensure_ndarray, ndarray_copy
+from .compat import ensure_ndarray, ensure_scalar_dtype, ndarray_copy
 
 
 class Quantize(Codec):
@@ -49,11 +49,11 @@ class Quantize(Codec):
 
     def __init__(self, digits, dtype, astype=None):
         self.digits = digits
-        self.dtype = np.dtype(dtype)
+        self.dtype = ensure_scalar_dtype(dtype)
         if astype is None:
             self.astype = self.dtype
         else:
-            self.astype = np.dtype(astype)
+            self.astype = ensure_scalar_dtype(astype)
         if self.dtype.kind != 'f' or self.astype.kind != 'f':
             raise ValueError('only floating point data types are supported')
 
