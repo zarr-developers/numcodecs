@@ -5,10 +5,14 @@
 # to document your changes. On releases it will be
 # re-indented so that it does not show up in the notes.
 
+-->
+
 (unreleased)=
 
 ## Unreleased
--->
+
+* Document how separately installed packages can register codecs with entry points
+  (GH-302).
 
 (release_0.18.0)=
 
