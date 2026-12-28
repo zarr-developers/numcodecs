@@ -10,9 +10,8 @@ import pytest
 from numcodecs.errors import DecodeError
 
 try:
-    from numcodecs.blosc import Blosc
-
     from numcodecs import blosc
+    from numcodecs.blosc import Blosc
 except ImportError:  # pragma: no cover
     pytest.skip("numcodecs.blosc not available", allow_module_level=True)
 

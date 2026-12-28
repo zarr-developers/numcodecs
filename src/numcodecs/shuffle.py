@@ -1,6 +1,6 @@
 import numpy as np
 
-from ._shuffle import _doShuffle, _doUnshuffle
+from . import _buffers, _numcodecs
 from .abc import Codec
 from .compat import ensure_contiguous_ndarray
 
@@ -20,47 +20,17 @@ class Shuffle(Codec):
     def __init__(self, elementsize=4):
         self.elementsize = elementsize
 
-    def _prepare_arrays(self, buf, out):
-        buf = ensure_contiguous_ndarray(buf)
-
-        if out is None:
-            out = np.zeros(buf.nbytes, dtype='uint8')
-        else:
-            out = ensure_contiguous_ndarray(out)
-            if out.nbytes < buf.nbytes:
-                raise ValueError(
-                    f'destination buffer too small; expected at least {buf.nbytes}, '
-                    f'got {out.nbytes}'
-                )
-
-        if self.elementsize <= 1:
-            out.view('u1')[: buf.nbytes] = buf.view('u1')  # no shuffling needed
-            return buf, out
-
-        if buf.nbytes % self.elementsize != 0:
+    def _transform(self, buf, out, reverse):
+        arr = ensure_contiguous_ndarray(buf)
+        if self.elementsize > 1 and arr.nbytes % self.elementsize:
             raise ValueError("Shuffle buffer is not an integer multiple of elementsize")
-
-        return buf, out
+        data = _numcodecs.shuffle(_buffers.as_bytes(arr), max(self.elementsize, 1), reverse)
+        if out is None:
+            return np.frombuffer(data, dtype='u1')
+        return _buffers.copy_result(data, out)
 
     def encode(self, buf, out=None):
-        buf, out = self._prepare_arrays(buf, out)
-
-        if self.elementsize <= 1:
-            return out  # no shuffling needed
-
-        _doShuffle(buf.view("uint8"), out.view("uint8"), self.elementsize)
-
-        return out
+        return self._transform(buf, out, False)
 
     def decode(self, buf, out=None):
-        buf, out = self._prepare_arrays(buf, out)
-
-        if self.elementsize <= 1:
-            return out  # no shuffling needed
-
-        _doUnshuffle(buf.view("uint8"), out.view("uint8"), self.elementsize)
-
-        return out
-
-    def __repr__(self):
-        return f'{type(self).__name__}(elementsize={self.elementsize})'
+        return self._transform(buf, out, True)

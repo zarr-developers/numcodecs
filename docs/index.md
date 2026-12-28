@@ -21,40 +21,13 @@ Alternatively, install via conda:
 $ conda install -c conda-forge numcodecs
 ```
 
-Numcodecs includes a C extension providing integration with the [Blosc](https://www.blosc.org/)
-library. Wheels are available for most platforms.
-
-Installing a wheel or via conda will install a pre-compiled binary distribution.
-However, if you have a newer CPU that supports the AVX2 instruction set (e.g.,
-Intel Haswell, Broadwell or Skylake) then installing via pip is preferable,
-because you can compile the Blosc library from source with optimisations
-for AVX2.
-
-```
-$ pip install -v --no-cache-dir --no-binary numcodecs numcodecs
-```
-
-Note that if you compile the C extensions on a machine with AVX2 support
-you probably then cannot use the same binaries on a machine without AVX2.
-
-If you specifically want to disable AVX2 or SSE2 when compiling from source,
-you can pass meson build options::
-
-    $ pip install -v --no-cache-dir --no-binary numcodecs numcodecs \
-        --config-settings=setup-args=-Davx2=disabled \
-        --config-settings=setup-args=-Dsse2=disabled
-
-You can also build against system-installed Blosc, Zstd, and LZ4 libraries
-instead of the vendored copies::
-
-    $ pip install -v --no-cache-dir --no-binary numcodecs numcodecs \
-        --config-settings=setup-args=-Dsystem_blosc=enabled \
-        --config-settings=setup-args=-Dsystem_zstd=enabled \
-        --config-settings=setup-args=-Dsystem_lz4=enabled
-
+Numcodecs ships a PyO3 extension that includes the [Blosc](https://www.blosc.org/)
+library. Wheels are available for most platforms. Building from source requires
+Rust 1.91 or later, Cargo and a C compiler. Cargo downloads the dependencies
+listed in `Cargo.lock` on the first build.
 
 To work with Numcodecs source code in development, see the
-`contributing guide <contributing.html>`_ for instructions on setting up a
+[contributing guide](contributing.md) for instructions on setting up a
 development environment with venv or uv.
 
 ```

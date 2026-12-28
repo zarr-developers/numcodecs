@@ -3,7 +3,10 @@ all codec classes.
 
 Codec classes must implement :func:`Codec.encode` and :func:`Codec.decode`
 methods. Inputs to and outputs from these methods may be any Python object
-exporting a contiguous buffer via the new-style Python protocol.
+exporting a contiguous buffer via the new-style Python protocol. Native codecs
+may release the GIL while reading and writing these buffers. Do not mutate
+the input or access the output from other threads until the call returns.
+Discard the contents of the destination if decoding fails.
 
 Codec classes must implement a :func:`Codec.get_config` method,
 which must return a dictionary holding all configuration parameters

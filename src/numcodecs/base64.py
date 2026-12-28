@@ -1,26 +1,22 @@
-import base64 as _base64
-
+from . import _buffers, _numcodecs
 from .abc import Codec
-from .compat import ensure_contiguous_ndarray, ndarray_copy
 
 
 class Base64(Codec):
-    """Codec providing base64 compression via the Python standard library."""
+    """Codec providing base64 encoding."""
 
     codec_id = "base64"
 
     def encode(self, buf):
-        # normalise inputs
-        buf = ensure_contiguous_ndarray(buf)
-        # do compression
-        return _base64.standard_b64encode(buf)
+        return _numcodecs.base64_encode(_buffers.as_bytes(buf))
 
     def decode(self, buf, out=None):
-        # normalise inputs
-        buf = ensure_contiguous_ndarray(buf)
-        if out is not None:
-            out = ensure_contiguous_ndarray(out)
-        # do decompression
-        decompressed = _base64.standard_b64decode(buf)
-        # handle destination
-        return ndarray_copy(decompressed, out)
+        data = _buffers.as_bytes(buf)
+        try:
+            result = _numcodecs.base64_decode(data)
+        except ValueError:
+            # Preserve the permissive stdlib handling of whitespace and excess padding.
+            from base64 import standard_b64decode
+
+            result = standard_b64decode(data)
+        return _buffers.copy_result(result, out, exact=True)

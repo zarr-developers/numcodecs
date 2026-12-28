@@ -1,10 +1,12 @@
 import warnings
 from typing import Literal
 
-from pcodec import ChunkConfig, DeltaSpec, ModeSpec, PagingSpec, standalone
+import numpy as np
 
 from numcodecs.abc import Codec
-from numcodecs.compat import ensure_bytes, ensure_contiguous_ndarray
+from numcodecs.compat import ensure_contiguous_ndarray
+
+from . import _buffers, _numcodecs
 
 DEFAULT_MAX_PAGE_N = 262144
 
@@ -65,65 +67,37 @@ class PCodec(Codec):
         self.delta_encoding_order = delta_encoding_order
         self.equal_pages_up_to = equal_pages_up_to
 
-    def _get_chunk_config(self):
-        match self.mode_spec:
-            case "auto":
-                mode_spec = ModeSpec.auto()
-            case "classic":
-                mode_spec = ModeSpec.classic()
-            case _:
-                raise ValueError(f"mode_spec {self.mode_spec} is not supported")
-
-        if self.delta_encoding_order is not None and self.delta_spec == "auto":
-            # backwards compat for before delta_spec was introduced
-            delta_spec = DeltaSpec.try_consecutive(self.delta_encoding_order)
-        elif self.delta_encoding_order is not None and self.delta_spec != "try_consecutive":
-            raise ValueError(
-                "delta_encoding_order can only be set for delta_spec='try_consecutive'"
+    def encode(self, buf):
+        arr = ensure_contiguous_ndarray(buf)
+        if not arr.dtype.isnative or arr.dtype.kind not in 'iuf':
+            raise ValueError(f"unsupported PCodec dtype {arr.dtype}")
+        if self.paging_spec != "equal_pages_up_to":
+            raise ValueError(f"paging_spec {self.paging_spec} is not supported")
+        delta = self.delta_spec
+        if delta == "none" and self.delta_encoding_order is None:
+            warnings.warn(
+                "delta_spec='none' is deprecated and will be removed in a future version. Use 'no_op' instead.",
+                DeprecationWarning,
+                stacklevel=2,
             )
-        else:
-            match self.delta_spec:
-                case "auto":
-                    delta_spec = DeltaSpec.auto()
-                case "none":  # legacy
-                    warnings.warn(
-                        "delta_spec='none' is deprecated and will be removed in a future version. Use 'no_op' instead.",
-                        DeprecationWarning,
-                        stacklevel=1,
-                    )
-                    delta_spec = DeltaSpec.no_op()
-                case "no_op":
-                    delta_spec = DeltaSpec.no_op()
-                case "try_consecutive":
-                    delta_spec = DeltaSpec.try_consecutive(self.delta_encoding_order)
-                case "try_lookback":
-                    delta_spec = DeltaSpec.try_lookback()
-                case _:
-                    raise ValueError(f"delta_spec {self.delta_spec} is not supported")
-
-        match self.paging_spec:
-            case "equal_pages_up_to":
-                paging_spec = PagingSpec.equal_pages_up_to(self.equal_pages_up_to)
-            case _:
-                raise ValueError(f"paging_spec {self.paging_spec} is not supported")
-
-        return ChunkConfig(
-            compression_level=self.level,
-            delta_spec=delta_spec,
-            mode_spec=mode_spec,
-            paging_spec=paging_spec,
+            delta = "no_op"
+        return _numcodecs.pco_encode(
+            arr.tobytes(),
+            arr.dtype.str[1:],
+            self.level,
+            self.mode_spec,
+            delta,
+            self.delta_encoding_order,
+            self.equal_pages_up_to,
         )
 
-    def encode(self, buf):
-        buf = ensure_contiguous_ndarray(buf)
-        config = self._get_chunk_config()
-        return standalone.simple_compress(buf, config)
-
     def decode(self, buf, out=None):
-        buf = ensure_bytes(buf)
-        if out is not None:
-            out = ensure_contiguous_ndarray(out)
-            standalone.simple_decompress_into(buf, out)
-            return out
-        else:
-            return standalone.simple_decompress(buf)
+        target = None if out is None else ensure_contiguous_ndarray(out)
+        dtype, data = _numcodecs.pco_decode(
+            _buffers.as_bytes(buf), None if target is None else target.nbytes
+        )
+        if target is None:
+            return np.frombuffer(bytearray(data), dtype=dtype)
+        if isinstance(out, np.ndarray) and target.dtype != np.dtype(dtype):
+            raise ValueError(f"expected output dtype {dtype}, got {target.dtype}")
+        return _buffers.copy_result(data, out, exact=True)

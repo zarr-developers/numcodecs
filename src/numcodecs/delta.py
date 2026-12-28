@@ -1,5 +1,6 @@
 import numpy as np
 
+from . import _numcodecs
 from .abc import Codec
 from .compat import check_dtype_conversion, ensure_ndarray, ensure_scalar_dtype, ndarray_copy
 
@@ -54,37 +55,12 @@ class Delta(Codec):
             check_dtype_conversion(self.astype, np.dtype('m8'))
 
     def encode(self, buf):
-        # normalise input
-        arr = ensure_ndarray(buf).view(self.dtype)
-
-        # flatten to simplify implementation
-        arr = arr.reshape(-1, order='A')
-
-        # setup encoded output
-        enc = np.empty_like(arr, dtype=self.astype)
-
-        # set first element
-        enc[0] = arr[0]
-
-        # compute differences
-        enc[1:] = np.diff(arr)
-        return enc
+        arr = ensure_ndarray(buf).view(self.dtype).reshape(-1, order='A')
+        return _numcodecs.delta(arr, self.astype, False)
 
     def decode(self, buf, out=None):
-        # normalise input
-        enc = ensure_ndarray(buf).view(self.astype)
-
-        # flatten to simplify implementation
-        enc = enc.reshape(-1, order='A')
-
-        # setup decoded output
-        dec = np.empty_like(enc, dtype=self.dtype)
-
-        # decode differences
-        np.cumsum(enc, out=dec)
-
-        # handle output
-        return ndarray_copy(dec, out)
+        enc = ensure_ndarray(buf).view(self.astype).reshape(-1, order='A')
+        return ndarray_copy(_numcodecs.delta(enc, self.dtype, True), out)
 
     def get_config(self):
         # override to handle encoding dtypes

@@ -1,12 +1,18 @@
 [build-system]
-requires = [
-    "meson-python>=0.17",
-    "meson>=1.6.0",
-    "setuptools-scm>=6.2",
-    "Cython>=3.1",
-    "numpy>=2",
-]
-build-backend = "mesonpy"
+requires = ["setuptools>=80", "setuptools-scm>=8", "setuptools-rust>=1.12"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools_scm]
+fallback_version = "0.0.0"
+
+[tool.setuptools]
+packages = ["numcodecs"]
+package-dir = {"" = "src"}
+
+[[tool.setuptools-rust.ext-modules]]
+target = "numcodecs._numcodecs"
+binding = "PyO3"
+args = ["--locked"]
 
 [project]
 name = "numcodecs"
@@ -38,6 +44,9 @@ license-files = [
     "LICENSE.txt",
     "c-blosc/LICENSE.txt",
     "c-blosc/LICENSES/*",
+    "LICENSE-HDF5.txt",
+    "LICENSE-libdeflate.txt",
+    "LICENSE-libdeflate-sys.txt",
     "third_party/zstd-1.6.0/LICENSE",
     "third_party/zstd-1.6.0/COPYING",
 ]
@@ -55,9 +64,8 @@ msgpack = [
 zfpy = [
     "zfpy>=1.0.1"
 ]
-pcodec = [
-    "pcodec>=1,<2",
-]
+# Retained for installations that request numcodecs[pcodec].
+pcodec = []
 crc32c = [
     "crc32c>=2.7",
 ]
@@ -83,11 +91,9 @@ test_extras = [
 
 [dependency-groups]
 dev = [
-    "meson-python>=0.17",
-    "meson>=1.6.0",
-    "ninja",
-    "cython>=3.1",
-    "setuptools-scm>=6.2",
+    "setuptools>=80",
+    "setuptools-rust>=1.12",
+    "setuptools-scm>=8",
     "numpy>=2",
     "pytest==9.0.3",
     "pytest-cov",
@@ -129,7 +135,7 @@ exclude_lines = [
 ignore = ["PY005", "PY007", "PP302", "PP308", "PP309", "GH103", "GH212", "PC111", "PC140", "PC160", "PC170", "PC180", "MY100", "RF103"]
 
 [tool.pytest.ini_options]
-addopts = "-ra --strict-config --strict-markers --cov=numcodecs --cov-report xml --doctest-modules --doctest-glob=*.pyx"
+addopts = "-ra --strict-config --strict-markers --cov=numcodecs --cov-report xml --doctest-modules"
 doctest_optionflags = [
     "NORMALIZE_WHITESPACE",
     "ELLIPSIS",
@@ -161,8 +167,6 @@ filterwarnings = [
 ]
 
 [tool.cibuildwheel]
-# AVX2 disabled for portable wheels (not all x86_64 CPUs have it)
-config-settings = "setup-args=-Davx2=disabled"
 # Run the test suite against each built wheel, so the SIMD configuration that ships
 # to PyPI is tested. test-sources copies the tests and their data fixtures (looked
 # up relative to the working directory) into the temporary directory the tests run
@@ -175,9 +179,9 @@ test-command = [
     "pytest tests -p no:cacheprovider --no-cov",
 ]
 
-[[tool.cibuildwheel.overrides]]
-select = "*-macosx_arm64"
-config-settings = {setup-args = ["-Davx2=disabled", "-Dsse2=disabled"]}
+[tool.cibuildwheel.linux]
+before-all = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal"
+environment = {PATH = "$HOME/.cargo/bin:$PATH"}
 
 [tool.ruff]
 line-length = 100
@@ -253,12 +257,6 @@ warn_unused_ignores = true
 warn_unused_configs = true
 
 [tool.uv]
-# meson-python editable installs require build deps (ninja, meson) at runtime for
-# auto-rebuild on import. Skip build isolation so the venv's ninja is used.
-# The "dev" dependency group provides these build tools. Bootstrap with:
-# `uv pip install --group dev` before running
-# `uv pip install --no-build-isolation -e ".[test,test_extras,msgpack]"`.
-no-build-isolation-package = ["numcodecs"]
 conflicts = [
     # Zarr versions conflict with each other
     [

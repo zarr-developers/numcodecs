@@ -2,12 +2,12 @@ import abc
 import importlib.util
 import struct
 import warnings
-import zlib
 from collections.abc import Buffer, Callable
 from typing import Literal
 
 import numpy as np
 
+from . import _buffers, _numcodecs
 from .abc import Codec
 from .compat import ensure_contiguous_ndarray, ndarray_copy
 from .jenkins import jenkins_lookup3
@@ -106,10 +106,7 @@ class CRC32(Checksum32):
 
     @staticmethod
     def checksum(data: Buffer, value: int = 0) -> int:
-        """
-        Thin wrapper around ``zlib.crc32``.
-        """
-        return zlib.crc32(data, value)
+        return _numcodecs.crc32(_buffers.as_bytes(data), value & 0xFFFFFFFF)
 
 
 class Adler32(Checksum32):
@@ -126,10 +123,7 @@ class Adler32(Checksum32):
 
     @staticmethod
     def checksum(data: Buffer, value: int = 1) -> int:
-        """
-        Thin wrapper around ``zlib.adler32``.
-        """
-        return zlib.adler32(data, value)
+        return _numcodecs.adler32(_buffers.as_bytes(data), value & 0xFFFFFFFF)
 
 
 class JenkinsLookup3(Checksum32):
@@ -151,7 +145,10 @@ class JenkinsLookup3(Checksum32):
         bytes prepended to the buffer before evaluating the hash, default: None
     """
 
-    checksum = jenkins_lookup3
+    @staticmethod
+    def checksum(data: Buffer, value: int = 0) -> int:
+        return jenkins_lookup3(data, value)
+
     codec_id = "jenkins_lookup3"
 
     def __init__(self, initval: int = 0, prefix=None):
@@ -184,10 +181,7 @@ class JenkinsLookup3(Checksum32):
                 f" match the expected checksum ({found}).\n"
                 "This could be a sign that the data has been corrupted."
             )
-        if out is not None:
-            out.view("uint8")[:] = b[:-4]
-            return out
-        return memoryview(b[:-4])
+        return _buffers.copy_result(memoryview(b[:-4]), out, exact=True)
 
 
 if crc32c_checksum is not None:

@@ -1,5 +1,6 @@
 import array
 import codecs
+from collections.abc import Buffer
 from typing import Literal
 
 import numpy as np
@@ -255,7 +256,7 @@ def ensure_text(s, encoding="utf-8"):
     return s
 
 
-def ndarray_copy(src, dst) -> NDArrayLike:
+def ndarray_copy(src, dst) -> NDArrayLike | Buffer:
     """Copy the contents of the array from `src` to `dst`."""
 
     if dst is None:
@@ -263,6 +264,7 @@ def ndarray_copy(src, dst) -> NDArrayLike:
         return src
 
     # ensure ndarray like
+    original = dst
     src = ensure_ndarray_like(src)
     dst = ensure_ndarray_like(dst)
 
@@ -289,4 +291,4 @@ def ndarray_copy(src, dst) -> NDArrayLike:
     # copy via numpy
     np.copyto(dst, src, casting=casting)
 
-    return dst
+    return original

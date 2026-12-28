@@ -1,11 +1,9 @@
-import zlib as _zlib
-
+from . import _buffers, _numcodecs
 from .abc import Codec
-from .compat import ensure_contiguous_ndarray, ndarray_copy
 
 
 class Zlib(Codec):
-    """Codec providing compression using zlib via the Python standard library.
+    """Codec providing zlib compression.
 
     Parameters
     ----------
@@ -20,23 +18,15 @@ class Zlib(Codec):
         self.level = level
 
     def encode(self, buf):
-        # normalise inputs
-        buf = ensure_contiguous_ndarray(buf)
+        return _numcodecs.compress(self.codec_id, _buffers.as_bytes(buf), self.level)
 
-        # do compression
-        return _zlib.compress(buf, self.level)
-
-    # noinspection PyMethodMayBeStatic
     def decode(self, buf, out=None):
-        # normalise inputs
-        buf = ensure_contiguous_ndarray(buf)
-        if out is not None:
-            out = ensure_contiguous_ndarray(out)
+        capacity = None if out is None else len(_buffers.destination(out))
+        data = _buffers.as_bytes(buf)
+        try:
+            result = _numcodecs.decompress(self.codec_id, data, capacity)
+        except ValueError as exc:
+            from zlib import error
 
-        # do decompression
-        dec = _zlib.decompress(buf)
-
-        # handle destination - Python standard library zlib module does not
-        # support direct decompression into buffer, so we have to copy into
-        # out if given
-        return ndarray_copy(dec, out)
+            raise error(str(exc)) from exc
+        return _buffers.copy_result(result, out, exact=True)

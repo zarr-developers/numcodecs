@@ -3,6 +3,7 @@ import tracemalloc
 
 import numpy as np
 import pytest
+
 from numcodecs.vlen import VLenArray, VLenBytes, VLenUTF8
 
 codecs = [VLenUTF8(), VLenBytes(), VLenArray('<i4')]
