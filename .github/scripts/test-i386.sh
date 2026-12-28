@@ -57,7 +57,7 @@ make -C zfp/build install
 uv_install --no-build-isolation ./zfp
 
 uv_install --no-build-isolation -v .
-uv_install "numcodecs[test,test_extras,msgpack,google_crc32c,crc32c,zfpy]"
+uv_install --group test --group test_extras "numcodecs[msgpack,google_crc32c,crc32c,zfpy]"
 uv pip list
 check_numpy
 

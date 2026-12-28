@@ -60,7 +60,7 @@ development environment with venv or uv.
 ```
 $ git clone --recursive https://github.com/zarr-developers/numcodecs.git
 $ cd numcodecs
-$ pip install -e .[test,msgpack,zfpy]
+$ pip install --group test --group test_extras -e ".[msgpack,zfpy]"
 ```
 
 Note: if you prefer to use the GitHub CLI `gh` you will need to append `-- --recurse-submodules`

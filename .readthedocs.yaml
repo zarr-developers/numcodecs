@@ -9,18 +9,9 @@ build:
     python: "3.12"
   jobs:
     post_install:
+      - python -m pip install --upgrade pip
+      - python -m pip install --group docs ".[msgpack,zfpy,crc32c]"
       - python -m pip install --pre 'zarr>=3.0.0b2'
 
 sphinx:
   configuration: docs/conf.py
-
-python:
-  install:
-    - method: pip
-      path: .
-      extra_requirements:
-        - docs
-        - msgpack
-        - zfpy
-        - crc32c
-        - numpydoc
