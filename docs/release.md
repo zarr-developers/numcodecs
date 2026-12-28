@@ -106,6 +106,11 @@
   installed. zfpy versions are now parsed with `packaging`, which becomes a dependency,
   and the `zfpy` extra now requires zfpy >= 1.0.1. {issue}`892`
 
+### Fixes
+
+* Normalize NumPy integer scalar ``keepbits`` values in {class}`numcodecs.bitround.BitRound`
+  to avoid overflow during floating-point rounding. By {user}`sapunyangkut`, {issue}`793`.
+
 ### Maintenance
 
 * Build wheels for CPython 3.15 and free-threaded CPython 3.15t, using cibuildwheel 4.3.5,
