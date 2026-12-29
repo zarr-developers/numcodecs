@@ -16,7 +16,6 @@ contribute code, please `raise an issue on GitHub
 
 """
 
-import atexit
 import multiprocessing
 from contextlib import suppress
 from importlib.metadata import version as _version
@@ -50,9 +49,7 @@ try:
     ncores = multiprocessing.cpu_count()
 except OSError:  # pragma: no cover
     ncores = 1
-blosc._init()
 blosc.set_nthreads(min(8, ncores))
-atexit.register(blosc._destroy)
 
 from numcodecs import limits as limits
 from numcodecs import zstd as zstd
@@ -126,6 +123,10 @@ from numcodecs.fletcher32 import Fletcher32
 
 register_codec(Fletcher32)
 
+from numcodecs.pcodec import PCodec
+
+register_codec(PCodec)
+
 # Optional dependencies
 with suppress(ImportError):
     from numcodecs.zfpy import ZFPY
@@ -141,8 +142,3 @@ with suppress(ImportError):
     from numcodecs.checksum32 import CRC32C
 
     register_codec(CRC32C)
-
-with suppress(ImportError):
-    from numcodecs.pcodec import PCodec
-
-    register_codec(PCodec)

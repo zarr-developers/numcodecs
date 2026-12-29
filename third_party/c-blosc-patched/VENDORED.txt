@@ -10,5 +10,5 @@ blosclz.c
             line). This is not part of pull request 411.
   There are no other differences from the base file.
 
-Remove this directory, and the reference to it in src/numcodecs/meson.build, once the
+Remove this directory, and the reference to it in build.rs, once the
 submodule points at a c-blosc release that contains both changes.

@@ -103,7 +103,7 @@ if _zfpy:
             # normalise inputs
             buf = ensure_bytes(buf)
             if out is not None:
-                out = ensure_contiguous_ndarray(out)
+                ensure_contiguous_ndarray(out)
 
             # do decompression
             dec = _zfpy.decompress_numpy(buf)

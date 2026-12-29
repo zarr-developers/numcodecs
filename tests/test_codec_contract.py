@@ -79,44 +79,6 @@ CASES: dict[str, Case] = {
     "crc32c": Case(lambda: numcodecs.CRC32C(), f8),
 }
 
-# Codecs whose decode(..., out=bytearray) cannot work, because the codec needs `out` to carry
-# a dtype: PCodec decodes straight into a typed array.
-NO_BYTEARRAY_OUT = frozenset({"pcodec"})
-
-# Known violations of the `out` contract. Each entry is a bug; remove it when fixed.
-# `strict=True` makes a fixed entry fail, so this list cannot go stale.
-OUT_NDARRAY_XFAIL: set[str] = {
-    "zlib",
-    "bz2",
-    "lzma",
-    "base64",
-    "shuffle",
-    "zfpy",
-    "pcodec",
-    "vlen-utf8",
-    "vlen-bytes",
-    "vlen-array",
-}
-OUT_BYTEARRAY_XFAIL: set[str] = {
-    "zlib",
-    "bz2",
-    "lzma",
-    "base64",
-    "shuffle",
-    "crc32",
-    "adler32",
-    "crc32c",
-    "jenkins_lookup3",
-    "astype",
-    "delta",
-    "quantize",
-    "fixedscaleoffset",
-    "bitround",
-    "packbits",
-    "zfpy",
-}
-DECODE_RETURNS_BUFFER_XFAIL: set[str] = set()
-
 
 def _codec(codec_id: str) -> Codec:
     case = CASES[codec_id]
@@ -126,18 +88,6 @@ def _codec(codec_id: str) -> Codec:
             return case.make()
     except AttributeError:
         pytest.skip(f"{codec_id} is not available (optional dependency missing)")
-
-
-def _params(
-    xfail: set[str], *, skip: frozenset[str] = frozenset(), objects: bool = True
-) -> list[object]:
-    params: list[object] = []
-    for codec_id, case in CASES.items():
-        if codec_id in skip or (case.is_object and not objects):
-            continue
-        marks = [pytest.mark.xfail(strict=True, reason="known bug")] if codec_id in xfail else []
-        params.append(pytest.param(codec_id, marks=marks, id=codec_id))
-    return params
 
 
 @pytest.fixture(autouse=True)
@@ -158,7 +108,7 @@ def test_every_registered_codec_has_a_case() -> None:
     assert set(numcodecs.registry.codec_registry) <= set(CASES)
 
 
-@pytest.mark.parametrize("codec_id", _params(DECODE_RETURNS_BUFFER_XFAIL))
+@pytest.mark.parametrize("codec_id", CASES)
 def test_encode_decode_return_buffers(codec_id: str) -> None:
     codec, data = _codec(codec_id), CASES[codec_id].data
     enc = codec.encode(data)
@@ -167,7 +117,7 @@ def test_encode_decode_return_buffers(codec_id: str) -> None:
     assert _is_buffer_like(dec), type(dec)
 
 
-@pytest.mark.parametrize("codec_id", _params(OUT_NDARRAY_XFAIL))
+@pytest.mark.parametrize("codec_id", CASES)
 def test_decode_into_ndarray_returns_out(codec_id: str) -> None:
     codec, data = _codec(codec_id), CASES[codec_id].data
     enc = codec.encode(data)
@@ -180,9 +130,7 @@ def test_decode_into_ndarray_returns_out(codec_id: str) -> None:
         assert np.asarray(memoryview(expected)).tobytes() == out.tobytes()
 
 
-@pytest.mark.parametrize(
-    "codec_id", _params(OUT_BYTEARRAY_XFAIL, skip=NO_BYTEARRAY_OUT, objects=False)
-)
+@pytest.mark.parametrize("codec_id", [key for key, case in CASES.items() if not case.is_object])
 def test_decode_into_bytearray_returns_out(codec_id: str) -> None:
     codec, data = _codec(codec_id), CASES[codec_id].data
     enc = codec.encode(data)
@@ -194,7 +142,7 @@ def test_decode_into_bytearray_returns_out(codec_id: str) -> None:
 
 # Rebuilding the codec from its config constructs it again, outside `_codec`.
 @pytest.mark.filterwarnings("ignore:The Pickle codec is deprecated:DeprecationWarning")
-@pytest.mark.parametrize("codec_id", _params(set()))
+@pytest.mark.parametrize("codec_id", CASES)
 def test_config_round_trip(codec_id: str) -> None:
     codec = _codec(codec_id)
     config = codec.get_config()

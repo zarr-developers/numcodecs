@@ -6,7 +6,6 @@ import pytest
 
 try:
     from numcodecs._shuffle import _doShuffle, _doUnshuffle
-
     from numcodecs.shuffle import Shuffle
 except ImportError:  # pragma: no cover
     pytest.skip("numcodecs.shuffle not available", allow_module_level=True)

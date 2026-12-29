@@ -1,5 +1,6 @@
 import numpy as np
 
+from . import _numcodecs
 from .abc import Codec
 from .compat import check_dtype_conversion, ensure_ndarray, ensure_scalar_dtype, ndarray_copy
 
@@ -82,36 +83,14 @@ class FixedScaleOffset(Codec):
         check_dtype_conversion(self.astype, self.dtype)
 
     def encode(self, buf):
-        # normalise input
-        arr = ensure_ndarray(buf).view(self.dtype)
-
-        # flatten to simplify implementation
-        arr = arr.reshape(-1, order='A')
-
-        # compute scale offset
-        enc = (arr - self.offset) * self.scale
-
-        # round to nearest integer
-        enc = np.around(enc)
-
-        # convert dtype
+        arr = ensure_ndarray(buf).view(self.dtype).reshape(-1, order='A')
+        enc = _numcodecs.fixed_scale_offset(arr, self.offset, self.scale, False)
         return enc.astype(self.astype, copy=False)
 
     def decode(self, buf, out=None):
-        # interpret buffer as numpy array
-        enc = ensure_ndarray(buf).view(self.astype)
-
-        # flatten to simplify implementation
-        enc = enc.reshape(-1, order='A')
-
-        # decode scale offset
-        dec = (enc / self.scale) + self.offset
-
-        # convert dtype
-        dec = dec.astype(self.dtype, copy=False)
-
-        # handle output
-        return ndarray_copy(dec, out)
+        enc = ensure_ndarray(buf).view(self.astype).reshape(-1, order='A')
+        dec = _numcodecs.fixed_scale_offset(enc, self.offset, self.scale, True)
+        return ndarray_copy(dec.astype(self.dtype, copy=False), out)
 
     def get_config(self):
         # override to handle encoding dtypes

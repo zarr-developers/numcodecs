@@ -1,0 +1,7 @@
+include Cargo.toml Cargo.lock build.rs
+include src/numcodecs/_numcodecs.pyi
+recursive-include rust *.rs *.c
+recursive-include c-blosc/blosc *.c *.h
+recursive-include c-blosc/LICENSES *
+include c-blosc/LICENSE.txt
+recursive-include third_party/c-blosc-patched *.c *.txt

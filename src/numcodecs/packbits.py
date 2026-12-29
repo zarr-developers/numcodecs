@@ -30,53 +30,18 @@ class PackBits(Codec):
     codec_id = 'packbits'
 
     def encode(self, buf):
-        # normalise input
-        arr = ensure_ndarray(buf).view(bool)
-
-        # flatten to simplify implementation
-        arr = arr.reshape(-1, order='A')
-
-        # determine size of packed data
-        n = arr.size
-        n_bytes_packed = n // 8
-        n_bits_leftover = n % 8
-        if n_bits_leftover > 0:
-            n_bytes_packed += 1
-
-        # setup output
-        enc = np.empty(n_bytes_packed + 1, dtype='u1')
-
-        # store how many bits were padded
-        if n_bits_leftover:
-            n_bits_padded = 8 - n_bits_leftover
-        else:
-            n_bits_padded = 0
-        enc[0] = n_bits_padded
-
-        # apply encoding
-        enc[1:] = np.packbits(arr)
-
-        return enc
+        arr = ensure_ndarray(buf).view(bool).reshape(-1, order='A')
+        # Use NumPy's SIMD dispatch directly on the input view.
+        packed = np.packbits(arr)
+        result = np.empty(packed.size + 1, dtype='u1')
+        result[0] = (-arr.size) % 8
+        result[1:] = packed
+        return result
 
     def decode(self, buf, out=None):
-        # normalise input
-        enc = ensure_ndarray(buf).view('u1')
-
-        # flatten to simplify implementation
-        enc = enc.reshape(-1, order='A')
-
-        # find out how many bits were padded
-        n_bits_padded = int(enc[0])
-
-        # apply decoding
-        dec = np.unpackbits(enc[1:])
-
-        # remove padded bits
-        if n_bits_padded:
-            dec = dec[:-n_bits_padded]
-
-        # view as boolean array
-        dec = dec.view(bool)
-
-        # handle destination
-        return ndarray_copy(dec, out)
+        arr = ensure_ndarray(buf).view('u1').reshape(-1, order='A')
+        pad = int(arr[0]) if arr.size else 0
+        if not arr.size or pad > 7 or (arr.size == 1 and pad):
+            raise ValueError("invalid PackBits padding")
+        result = np.unpackbits(arr[1:], count=(arr.size - 1) * 8 - pad).view(bool)
+        return ndarray_copy(result, out)

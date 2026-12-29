@@ -112,11 +112,20 @@ def test_encode_timedelta_text(item, dtype):
 
 
 def test_encode_decode_text():
-    arr = np.array([np.array(['a', 'bc']), None, ['d']], dtype=object)
+    arr = np.array(
+        [np.array(['a', 'bc']), None, ['d'], np.array(['e'], dtype=object)], dtype=object
+    )
     for dtype in 'S2', 'U2':
         codec = VLenArray(dtype)
         dec = codec.decode(codec.encode(arr))
-        assert [x.astype('U2').tolist() for x in dec] == [['a', 'bc'], [], ['d']]
+        assert [x.astype('U2').tolist() for x in dec] == [['a', 'bc'], [], ['d'], ['e']]
+
+
+def test_encode_multidimensional_item():
+    values = np.empty(1, dtype=object)
+    values[0] = np.zeros((2, 2), dtype='i4')
+    with pytest.raises(ValueError, match='1-dimensional'):
+        VLenArray('i4').encode(values)
 
 
 def test_encode_mixed_list_text():

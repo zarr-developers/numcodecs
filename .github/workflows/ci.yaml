@@ -53,16 +53,23 @@ jobs:
       - name: Install numcodecs
         run: |
           case "${{ matrix.python-version }}" in
-            # pcodec, zfpy and google_crc32c do not ship free-threaded wheels yet
+            # zfpy and google_crc32c do not ship free-threaded wheels yet
             *t) extras="test,test_extras,msgpack,crc32c" ;;
-            # pcodec and zfpy do not ship cp315 wheels yet
+            # zfpy does not ship cp315 wheels yet
             3.15) extras="test,test_extras,msgpack,google_crc32c,crc32c" ;;
-            *) extras="test,test_extras,msgpack,google_crc32c,crc32c,pcodec,zfpy" ;;
+            *) extras="test,test_extras,msgpack,google_crc32c,crc32c,zfpy" ;;
           esac
           python -m pip install -v ".[$extras]"
 
       - name: List installed packages
         run: python -m pip list
+
+      - name: Check Rust extension
+        if: matrix.platform == 'ubuntu-latest' && matrix.python-version == '3.13'
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
 
       - name: Run tests
         run: pytest -v

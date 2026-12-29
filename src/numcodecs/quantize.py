@@ -1,7 +1,4 @@
-import math
-
-import numpy as np
-
+from . import _numcodecs
 from .abc import Codec
 from .compat import ensure_ndarray, ensure_scalar_dtype, ndarray_copy
 
@@ -58,28 +55,12 @@ class Quantize(Codec):
             raise ValueError('only floating point data types are supported')
 
     def encode(self, buf):
-        # normalise input
         arr = ensure_ndarray(buf).view(self.dtype)
-
-        # apply scaling
-        precision = 10.0**-self.digits
-        exp = math.log10(precision)
-        if exp < 0:
-            exp = math.floor(exp)
-        else:
-            exp = math.ceil(exp)
-        bits = math.ceil(math.log2(10.0**-exp))
-        scale = 2.0**bits
-        enc = np.around(scale * arr) / scale
-
-        # cast dtype
-        return enc.astype(self.astype, copy=False)
+        return _numcodecs.quantize(arr, self.digits).astype(self.astype, copy=False)
 
     def decode(self, buf, out=None):
-        # filter is lossy, decoding is no-op
         dec = ensure_ndarray(buf).view(self.astype)
-        dec = dec.astype(self.dtype, copy=False)
-        return ndarray_copy(dec, out)
+        return ndarray_copy(dec.astype(self.dtype, copy=False), out)
 
     def get_config(self):
         # override to handle encoding dtypes

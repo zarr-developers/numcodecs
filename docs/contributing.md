@@ -87,12 +87,27 @@ $ git submodule update --init --recursive
 
 ### Creating a development environment
 
-NumCodecs contains C and Cython extensions, so you need a C compiler and build
-tooling in addition to Python.
+NumCodecs builds a single Rust extension with [PyO3](https://pyo3.rs/) and
+[setuptools-rust](https://setuptools-rust.readthedocs.io/). The Python modules
+retain the public codec classes, configuration and entry points. The extension
+is in `rust/`. Cargo also compiles C-Blosc from the submodule with the
+patched decoder in `third_party/c-blosc-patched`. The C adapter in
+`rust/blosc-shuffle.c` specializes the submodule's generic shuffle routines
+for 2-, 4- and 8-byte elements. Other element sizes in the standalone
+Shuffle codec use zarrs.
+
+The LZ4, Zstd and Blosc bindings pin exported buffers during compression.
+Decoding snapshots mutable compressed input before validation and writes
+directly to `out` for known-size frames. Callers must keep inputs stable and
+give the codec exclusive access to the destination until the call returns.
+Zlib and gzip use libdeflate for single streams that fit the initial
+allocation and fall back to streaming zlib-rs for larger outputs, gzip
+member sequences and error handling.
 
 #### Prerequisites
 
-You need a C compiler available on your ``PATH``.
+Install a stable [Rust toolchain](https://rustup.rs/) (Rust 1.91 or newer)
+and make sure `cargo` and a C compiler are on your `PATH`.
 
 On Debian/Ubuntu:
 
@@ -120,11 +135,8 @@ $ uv pip install --group dev
 $ uv pip install --no-build-isolation -e ".[test,test_extras,msgpack]"
 ```
 
-The first ``uv pip install`` step bootstraps the build tools into the virtualenv.
-The second installs numcodecs in editable mode without build isolation (so the
-venv's build tools are used). This two-step process is needed because
-meson-python editable installs require build tools at runtime for auto-rebuild
-on import.
+After editing Rust or C sources, repeat the editable installation to rebuild
+the extension. Python source changes take effect on the next import.
 
 To run the tests:
 
@@ -146,37 +158,20 @@ $ pip install --no-build-isolation -e ".[test,test_extras,msgpack]"
 $ pytest -v
 ```
 
-#### Passing build options
+#### Checking the Rust extension
 
-NumCodecs uses [Meson](https://mesonbuild.com) as its build system. You can
-pass Meson options via pip's ``--config-settings``.
-
-To build against system-installed libraries instead of the vendored copies:
+Run the following checks with the Python virtual environment active.
 
 ```
-$ pip install --no-build-isolation -e . \
-    --config-settings=setup-args=-Dsystem_blosc=enabled \
-    --config-settings=setup-args=-Dsystem_zstd=enabled \
-    --config-settings=setup-args=-Dsystem_lz4=enabled
+$ cargo fmt --check
+$ cargo clippy --locked --all-targets -- -D warnings
+$ cargo test --locked
 ```
 
-To disable SIMD optimizations (e.g., for portable debugging):
-
-```
-$ pip install --no-build-isolation -e . \
-    --config-settings=setup-args=-Davx2=disabled \
-    --config-settings=setup-args=-Dsse2=disabled
-```
-
-#### Rebuilding after changes
-
-With an editable install, meson-python automatically rebuilds changed C/Cython
-extensions when you import ``numcodecs``. If you need a full clean rebuild:
-
-```
-$ rm -rf build
-$ pip install --no-build-isolation -e .
-```
+Cargo resolves the compression libraries from `Cargo.lock`. The build script
+uses the Rust target features to select C-Blosc SIMD implementations.
+Set `DISABLE_NUMCODECS_SSE2=1` or `DISABLE_NUMCODECS_AVX2=1` to skip one.
+Distributed wheels use the platform baseline.
 
 ### Creating a branch
 

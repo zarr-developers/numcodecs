@@ -9,7 +9,7 @@
 set -eux
 
 apk add --no-cache \
-    build-base cargo cmake cython git meson pkgconf rust sed uv zstd \
+    build-base cargo cmake cython git pkgconf rust sed uv zstd \
     python3 python3-dev py3-numpy py3-numpy-dev py3-setuptools py3-wheel
 
 # The checkout belongs to the runner's user, not root; let git (and so

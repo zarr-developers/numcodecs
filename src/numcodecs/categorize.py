@@ -1,5 +1,6 @@
 import numpy as np
 
+from . import _numcodecs
 from .abc import Codec
 from .compat import ensure_ndarray, ensure_scalar_dtype, ensure_text, ndarray_copy
 
@@ -47,40 +48,15 @@ class Categorize(Codec):
             raise TypeError('encoding as object array not supported')
 
     def encode(self, buf):
-        # normalise input
         if self.dtype == np.dtype(object):
             arr = np.asarray(buf, dtype=object)
         else:
             arr = ensure_ndarray(buf).view(self.dtype)
-
-        # flatten to simplify implementation
-        arr = arr.reshape(-1, order='A')
-
-        # setup output array
-        enc = np.zeros_like(arr, dtype=self.astype)
-
-        # apply encoding, reserving 0 for values not specified in labels
-        for i, label in enumerate(self.labels):
-            enc[arr == label] = i + 1
-
-        return enc
+        return _numcodecs.categorize(arr.reshape(-1, order='A'), self.labels, self.astype, False)
 
     def decode(self, buf, out=None):
-        # normalise input
-        enc = ensure_ndarray(buf).view(self.astype)
-
-        # flatten to simplify implementation
-        enc = enc.reshape(-1, order='A')
-
-        # setup output
-        dec = np.full_like(enc, fill_value='', dtype=self.dtype)
-
-        # apply decoding
-        for i, label in enumerate(self.labels):
-            dec[enc == (i + 1)] = label
-
-        # handle output
-        return ndarray_copy(dec, out)
+        enc = ensure_ndarray(buf).view(self.astype).reshape(-1, order='A')
+        return ndarray_copy(_numcodecs.categorize(enc, self.labels, self.dtype, True), out)
 
     def get_config(self):
         return {

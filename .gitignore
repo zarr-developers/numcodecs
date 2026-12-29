@@ -3,7 +3,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Shared libraries (legacy, meson builds out-of-source)
+# Native extension modules
 *.so
 
 # editor
@@ -100,3 +100,6 @@ ENV/
 *.egg-info
 pixi.lock
 uv.lock
+.venv/
+.uv-cache/
+*.pyd

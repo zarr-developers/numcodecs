@@ -1,0 +1,32 @@
+[package]
+name = "numcodecs"
+version = "0.1.0"
+publish = false
+edition = "2024"
+rust-version = "1.91"
+
+[lib]
+name = "_numcodecs"
+crate-type = ["cdylib"]
+path = "rust/lib.rs"
+
+[dependencies]
+adler2 = "2"
+base64 = "0.22"
+bzip2 = "0.6"
+bytemuck = { version = "1", features = ["extern_crate_alloc"] }
+half = { version = "2", features = ["bytemuck"] }
+pco = "1.1"
+crc32fast = "1"
+flate2 = { version = "1", features = ["zlib"] }
+libdeflate-sys = "1.27.1"
+libz-sys = { version = "1", features = ["static"] }
+lz4-sys = "1.11"
+pyo3 = "0.30"
+zarrs = { version = "0.23.14", default-features = false, features = ["bz2", "gzip", "zlib"] }
+zlib-rs = "0.6.10"
+zstd = "0.14"
+zstd-sys = { version = "2.2", default-features = false }
+
+[build-dependencies]
+cc = "1"

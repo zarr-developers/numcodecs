@@ -1,5 +1,6 @@
 import numpy as np
 
+from . import _numcodecs
 from .abc import Codec
 from .compat import ensure_ndarray_like, ndarray_copy
 
@@ -51,22 +52,18 @@ class BitRound(Codec):
         a = ensure_ndarray_like(buf)
         if not a.dtype.kind == "f" or a.dtype.itemsize > 8:
             raise TypeError("Only float arrays (16-64bit) can be bit-rounded")
-        bits = max_bits[str(a.dtype)]
-        # cast float to int type of same width (preserve endianness)
-        a_int_dtype = np.dtype(a.dtype.str.replace("f", "i"))
-        all_set = np.array(-1, dtype=a_int_dtype)
+        bits = max_bits[a.dtype.name]
         if self.keepbits == bits:
             return a
         if self.keepbits > bits:
             raise ValueError("Keepbits too large for given dtype")
-        b = a.copy()
-        b = b.view(a_int_dtype)
-        maskbits = bits - self.keepbits
-        mask = (all_set >> maskbits) << maskbits
-        half_quantum1 = (1 << (maskbits - 1)) - 1
-        b += ((b >> maskbits) & 1) + half_quantum1
-        b &= mask
-        return b
+        # Round the raw IEEE words in little-endian order, preserving the original dtype.
+        dt = np.dtype(a.dtype.str.replace('f', 'i'))
+        words = a.view(dt).astype(dt.newbyteorder('<'), copy=False)
+        data = _numcodecs.bitround(words.tobytes(), dt.itemsize, bits - self.keepbits)
+        return (
+            np.frombuffer(data, dtype=dt.newbyteorder('<')).astype(dt, copy=False).reshape(a.shape)
+        )
 
     def decode(self, buf, out=None):
         """Remake floats from ints

@@ -25,7 +25,7 @@ class Mock(MagicMock):
         return Mock()
 
 
-MOCK_MODULES = ['msgpack', 'pcodec']
+MOCK_MODULES = ['msgpack']
 sys.modules.update((mod_name, Mock()) for mod_name in MOCK_MODULES)
 
 

@@ -1,11 +1,9 @@
-import bz2 as _bz2
-
-from numcodecs.abc import Codec
-from numcodecs.compat import ensure_contiguous_ndarray, ndarray_copy
+from . import _buffers, _numcodecs
+from .abc import Codec
 
 
 class BZ2(Codec):
-    """Codec providing compression using bzip2 via the Python standard library.
+    """Codec providing compression using bzip2.
 
     Parameters
     ----------
@@ -20,26 +18,9 @@ class BZ2(Codec):
         self.level = level
 
     def encode(self, buf):
-        # normalise input
-        buf = ensure_contiguous_ndarray(buf)
+        return _numcodecs.compress(self.codec_id, _buffers.as_bytes(buf), self.level)
 
-        # do compression
-        return _bz2.compress(buf, self.level)
-
-    # noinspection PyMethodMayBeStatic
     def decode(self, buf, out=None):
-        # normalise inputs
-        buf = ensure_contiguous_ndarray(buf)
-        if out is not None:
-            out = ensure_contiguous_ndarray(out)
-
-        # N.B., bz2 cannot handle ndarray directly because of truth testing issues
-        buf = memoryview(buf)
-
-        # do decompression
-        dec = _bz2.decompress(buf)
-
-        # handle destination - Python standard library bz2 module does not
-        # support direct decompression into buffer, so we have to copy into
-        # out if given
-        return ndarray_copy(dec, out)
+        capacity = None if out is None else len(_buffers.destination(out))
+        result = _numcodecs.decompress(self.codec_id, _buffers.as_bytes(buf), capacity)
+        return _buffers.copy_result(result, out, exact=True)
