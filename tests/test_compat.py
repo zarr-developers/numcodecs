@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from numcodecs.compat import ensure_bytes, ensure_contiguous_ndarray, ensure_text, ndarray_copy
+from numcodecs.compat_ext import ensure_contiguous_memoryview
 from numcodecs.registry import get_codec
 
 
@@ -30,6 +31,15 @@ def test_ensure_bytes():
     for buf in bufs:
         b = ensure_bytes(buf)
         assert isinstance(b, bytes)
+
+
+def test_ensure_contiguous_memoryview():
+    buf = bytearray(b"abcd")
+    view = ensure_contiguous_memoryview(buf)
+    assert view.obj is buf
+    assert ensure_contiguous_memoryview(view) is view
+    with pytest.raises(BufferError, match="contiguous"):
+        ensure_contiguous_memoryview(view[::2])
 
 
 def test_ensure_contiguous_ndarray_shares_memory():
@@ -159,9 +169,15 @@ def test_codec_config_unsafe_dtype(config, param, dtype):
 def test_categorize_view_structured_unicode_dtype():
     # Tuple view-structured dtypes keep kind == 'U' while carrying structured fields.
     pad = {"names": ["a"], "formats": ["u1"], "offsets": [0], "itemsize": 1024}
-    for spec in (("U256", pad), ("U2", far_offset_dtype())):
-        with pytest.raises(ValueError, match=r"structured and subarray|smaller itemsize"):
-            get_codec({"id": "categorize", "labels": ["a"], "dtype": spec, "astype": "u1"})
+    config = {"id": "categorize", "labels": ["a"], "astype": "u1"}
+    with pytest.raises(ValueError, match="structured and subarray"):
+        get_codec({**config, "dtype": ("U256", pad)})
+    # NumPy 2.6 rejects the far-offset field while parsing the tuple itself.
+    with pytest.raises(
+        ValueError,
+        match=r"structured and subarray|smaller itemsize|invalid shape in fixed-type tuple",
+    ):
+        get_codec({**config, "dtype": ("U2", far_offset_dtype())})
 
 
 @dtype_params
@@ -280,6 +296,15 @@ def test_astype_variable_width_strings_config():
     assert config == {"id": "astype", "encode_dtype": "<U80", "decode_dtype": "T"}
     assert get_codec(config).decode_dtype == np.dtypes.StringDType()
     assert repr(codec) == "AsType(encode_dtype='<U80', decode_dtype='T')"
+
+
+def test_astype_bytes_to_dates_fallback(monkeypatch):
+    # Exercise the conversion through Unicode even on newer NumPy versions.
+    monkeypatch.setattr("numcodecs.compat._BYTES_TO_DATETIME_UNSAFE", True)
+    codec = get_codec({"id": "astype", "encode_dtype": "S10", "decode_dtype": "M8[D]"})
+    assert codec.decode(np.array([b"2026-12-22"]))[0] == np.datetime64("2026-12-22")
+    with pytest.raises(ValueError):
+        codec.decode(np.array([b"not a date"], dtype="S10"))
 
 
 @pytest.mark.parametrize("bad", [b"bad", b"\xff" * 10, b"2026-13-45"])

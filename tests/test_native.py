@@ -25,6 +25,28 @@ def test_concatenated_members(codec, library):
     assert codec.decode(library.compress(b'left') + library.compress(b'right')) == b'leftright'
 
 
+def test_base64_permissive_decode():
+    assert nc.Base64().decode(b'Y WJj\nZA====') == b'abcd'
+
+
+def test_lz4_block_api():
+    data = b'payload' * 100
+    block = nc.lz4.compress(data, acceleration=2)
+    assert struct.unpack_from('<I', block)[0] == len(data)
+    assert nc.LZ4().decode(block) == data
+
+
+def test_blosc_bytes_compressor_name():
+    codec = nc.Blosc(cname=b'lz4')
+    assert codec.decode(codec.encode(b'payload')) == b'payload'
+
+
+def test_blosc_disables_inherited_thread_pool(monkeypatch):
+    monkeypatch.setattr(nc.blosc, 'use_threads', True)
+    monkeypatch.setattr(nc.blosc, '_importer_pid', -1)
+    assert not nc.blosc._get_use_threads()
+
+
 @pytest.mark.parametrize('codec', [nc.Blosc(), nc.LZ4(), nc.Zstd(), nc.BZ2(), nc.GZip(), nc.Zlib()])
 def test_readonly_and_undersized_destinations(codec):
     encoded = codec.encode(b'payload')
@@ -50,6 +72,8 @@ def test_fletcher32_odd_length():
     assert codec.encode(b'abc') == b'abc' + struct.pack('<I', 0x25C5C462)
     with pytest.raises(RuntimeError, match='fletcher32'):
         codec.decode(b'abd' + codec.encode(b'abc')[-4:])
+    with pytest.raises(ValueError, match='too short'):
+        codec.decode(b'abc')
 
 
 def test_vlen_utf8_framing():
@@ -58,6 +82,8 @@ def test_vlen_utf8_framing():
     assert codec.encode([None, 'ß']) == encoded
     with pytest.raises(UnicodeDecodeError):
         codec.decode(encoded[:-1] + b'\xff')
+    with pytest.raises(ValueError, match='contiguous'):
+        codec.decode(encoded, out=np.empty(4, dtype=object)[::2])
 
 
 @pytest.mark.parametrize('dtype', ['u2', 'u4', 'u8', 'i2', 'i4', 'i8', 'f2', 'f4', 'f8'])
@@ -72,6 +98,15 @@ def test_pcodec_self_describing(dtype):
 def test_pcodec_rejects_zero_page_size():
     with pytest.raises(ValueError):
         nc.PCodec(equal_pages_up_to=0).encode(np.arange(16))
+
+
+def test_pcodec_dtype_validation():
+    codec = nc.PCodec()
+    data = np.arange(16, dtype='i4')
+    with pytest.raises(ValueError, match='unsupported PCodec dtype'):
+        codec.encode(data.astype(data.dtype.newbyteorder()))
+    with pytest.raises(ValueError, match='expected output dtype'):
+        codec.decode(codec.encode(data), out=np.empty_like(data, dtype='f4'))
 
 
 @pytest.mark.parametrize('dtype', ['>f2', '<f4', '>f8'])

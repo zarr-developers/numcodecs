@@ -14,6 +14,7 @@ def test_jenkins_lookup3():
     assert h == 0x17770551
     h = jenkins_lookup3(b"Four score and seven years ago", 1)
     assert h == 0xCD628161
+    assert JenkinsLookup3().checksum(b"Four score and seven years ago", 1) == h
 
     # jenkins-cffi example
     h = jenkins_lookup3(b"jenkins", 0)
