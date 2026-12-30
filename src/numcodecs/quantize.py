@@ -61,6 +61,13 @@ class Quantize(Codec):
         # normalise input
         arr = ensure_ndarray(buf).view(self.dtype)
 
+        if arr.dtype.type is np.float16:
+            # At 7 digits the grid spacing is 2**-24, the smallest float16 step.
+            if self.digits >= 7:
+                return arr.astype(self.astype)
+            # Both the scale and the scaled values can overflow float16.
+            arr = arr.astype(np.float32)
+
         # apply scaling
         precision = 10.0**-self.digits
         exp = math.log10(precision)

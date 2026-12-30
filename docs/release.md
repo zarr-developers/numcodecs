@@ -4,11 +4,15 @@
 # Unindent the section between releases in order
 # to document your changes. On releases it will be
 # re-indented so that it does not show up in the notes.
+-->
 
 (unreleased)=
 
 ## Unreleased
--->
+
+### Fixes
+
+* Prevent overflow during scaling in `Quantize.encode` for `float16` input. {issue}`935`
 
 (release_0.18.0)=
 
