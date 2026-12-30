@@ -79,8 +79,8 @@ class Quantize(Codec):
         scale = 2.0**bits
         enc = np.around(scale * arr) / scale
 
-        # cast dtype
-        return enc.astype(self.astype, copy=False)
+        # Scaling a 0-D array can yield a scalar, which loses non-native byte order.
+        return np.asarray(enc, dtype=self.astype)
 
     def decode(self, buf, out=None):
         # filter is lossy, decoding is no-op

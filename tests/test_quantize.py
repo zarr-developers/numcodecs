@@ -65,6 +65,18 @@ def test_encode_float16_rounding():
     assert_array_equal(arr, original)
 
 
+@pytest.mark.parametrize('astype', [None, np.dtype('f4').newbyteorder()])
+def test_encode_0d_non_native_byteorder(astype):
+    arr = np.array(1, dtype=np.dtype('f2').newbyteorder())
+    codec = Quantize(1, dtype=arr.dtype, astype=astype)
+    enc = codec.encode(arr)
+    expected = np.array(1, dtype=arr.dtype if astype is None else astype)
+    assert enc.shape == ()
+    assert enc.dtype == expected.dtype
+    assert enc.tobytes() == expected.tobytes()
+    assert_array_equal(codec.decode(enc), arr, strict=True)
+
+
 def test_decode():
     # decode is a no-op
     for arr, codec in itertools.product(arrays, codecs):

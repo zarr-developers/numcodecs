@@ -13,6 +13,7 @@
 ### Fixes
 
 * Prevent overflow during scaling in `Quantize.encode` for `float16` input. {issue}`935`
+* Preserve the requested byte order when `Quantize` encodes a zero-dimensional array.
 
 (release_0.18.0)=
 
