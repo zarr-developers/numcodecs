@@ -298,6 +298,7 @@ py.install_sources(
   'version.py',
   'zarr3.py',
   'zfpy.py',
+  'zigzag.py',
   'zlib.py',
   subdir: 'numcodecs',
 )
