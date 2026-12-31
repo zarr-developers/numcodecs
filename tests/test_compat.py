@@ -158,9 +158,13 @@ def test_codec_config_unsafe_dtype(config, param, dtype):
 
 def test_categorize_view_structured_unicode_dtype():
     # Tuple view-structured dtypes keep kind == 'U' while carrying structured fields.
+    # numpy >= 2.6 refuses the far-offset tuple while parsing it.
     pad = {"names": ["a"], "formats": ["u1"], "offsets": [0], "itemsize": 1024}
     for spec in (("U256", pad), ("U2", far_offset_dtype())):
-        with pytest.raises(ValueError, match=r"structured and subarray|smaller itemsize"):
+        with pytest.raises(
+            ValueError,
+            match=r"structured and subarray|smaller itemsize|invalid shape in fixed-type tuple",
+        ):
             get_codec({"id": "categorize", "labels": ["a"], "dtype": spec, "astype": "u1"})
 
 
