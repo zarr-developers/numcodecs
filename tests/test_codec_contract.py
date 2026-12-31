@@ -54,6 +54,7 @@ CASES: dict[str, Case] = {
     "fletcher32": Case(lambda: numcodecs.Fletcher32(), f8),
     "astype": Case(lambda: numcodecs.AsType(encode_dtype="f4", decode_dtype="f8"), f8),
     "delta": Case(lambda: numcodecs.Delta(dtype="i4"), np.arange(16, dtype="i4")),
+    "zigzag": Case(lambda: numcodecs.ZigZag(dtype="i4"), np.arange(-8, 8, dtype="i4")),
     "quantize": Case(lambda: numcodecs.Quantize(digits=1, dtype="f8"), f8),
     "fixedscaleoffset": Case(
         lambda: numcodecs.FixedScaleOffset(offset=0, scale=10, dtype="f8", astype="i4"), f8

@@ -4,6 +4,7 @@
 :maxdepth: 2
 
 delta
+zigzag
 fixedscaleoffset
 quantize
 bitround

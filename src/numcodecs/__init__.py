@@ -73,6 +73,10 @@ from numcodecs.delta import Delta
 
 register_codec(Delta)
 
+from numcodecs.zigzag import ZigZag
+
+register_codec(ZigZag)
+
 from numcodecs.quantize import Quantize
 
 register_codec(Quantize)

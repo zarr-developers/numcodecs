@@ -4,11 +4,16 @@
 # Unindent the section between releases in order
 # to document your changes. On releases it will be
 # re-indented so that it does not show up in the notes.
+-->
 
 (unreleased)=
 
 ## Unreleased
--->
+
+### New features
+
+* Added the `ZigZag` codec, which maps signed integers to unsigned integers while
+  keeping values with a small magnitude small.
 
 (release_0.18.0)=
 
