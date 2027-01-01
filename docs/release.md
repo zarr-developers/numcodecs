@@ -5,10 +5,17 @@
 # to document your changes. On releases it will be
 # re-indented so that it does not show up in the notes.
 
+-->
+
 (unreleased)=
 
 ## Unreleased
--->
+
+### Fixes
+
+* `FixedScaleOffset` no longer wraps around when it encodes integer data of up to 32 bits
+  with an integer `offset` or `scale`. Chunks that were encoded with wrapped values stay
+  wrong and have to be written again.
 
 (release_0.18.0)=
 

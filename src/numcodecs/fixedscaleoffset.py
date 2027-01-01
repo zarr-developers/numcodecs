@@ -88,6 +88,11 @@ class FixedScaleOffset(Codec):
         # flatten to simplify implementation
         arr = arr.reshape(-1, order='A')
 
+        # with an integer offset or scale, numpy computes in the data type of the
+        # array, where the result may not fit
+        if arr.dtype.kind in 'iu' and arr.dtype.itemsize < 8:
+            arr = arr.astype('i8')
+
         # compute scale offset
         enc = (arr - self.offset) * self.scale
 
