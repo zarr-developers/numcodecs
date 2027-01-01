@@ -55,6 +55,32 @@ def test_encode(offset: float, scale: float, expected: list[int]):
     assert np.dtype(astype) == actual.dtype
 
 
+@pytest.mark.parametrize(
+    ("values", "dtype", "astype", "offset", "scale"),
+    [
+        ([-32768, 0, 32767], "<i2", "<i4", -32768, 1),
+        ([0, 20000], "<i2", "<i4", 0, 10),
+        ([0, 30000], "<i2", "<i4", 40000, 1),
+        ([0, 255], "|u1", "<i2", 10, 1),
+        ([-(2**31), 2**31 - 1], "<i4", "<i8", -(2**31), 1),
+    ],
+)
+def test_small_integers_do_not_overflow(values, dtype, astype, offset, scale):
+    """Integer arithmetic must not wrap in the dtype of the data. See issue 938."""
+    arr = np.array(values, dtype=dtype)
+    codec = FixedScaleOffset(offset=offset, scale=scale, dtype=dtype, astype=astype)
+    enc = codec.encode(arr)
+    assert_array_equal(enc, [(value - offset) * scale for value in values])
+    assert_array_equal(codec.decode(enc), arr)
+
+
+def test_int64_with_integer_offset_is_exact():
+    """Float arithmetic would round these values, so int64 data must stay integer."""
+    arr = np.array([10**18 + 1, 10**18 + 7], dtype="<i8")
+    codec = FixedScaleOffset(offset=10**18, scale=1, dtype="<i8", astype="<i4")
+    assert_array_equal(codec.encode(arr), [1, 7])
+
+
 def test_config():
     codec = FixedScaleOffset(dtype='<f8', astype='<i4', scale=10, offset=100)
     check_config(codec)
